@@ -117,7 +117,7 @@ List<AgendaResource> freeResourcesFor(
   return [
     for (final r in resources)
       if (r.id != fromId &&
-          (from == null || r.isStaff == from.isStaff) &&
+          (from == null || r.type == from.type) &&
           _isOpen(day, r, item) &&
           !day.blocks.any(
             (b) =>

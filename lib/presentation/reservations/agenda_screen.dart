@@ -1,7 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart'
+    show
+        DelayedMultiDragGestureRecognizer,
+        GestureMultiDragStartCallback,
+        ImmediateMultiDragGestureRecognizer,
+        MultiDragGestureRecognizer,
+        PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,6 +98,15 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
   _AgendaView _view = _AgendaView.day;
   bool _pulling = false;
 
+  /// Rooms, chairs and equipment shown as columns beside the staff. Off by
+  /// default when there is staff: Planity-style, people are the columns
+  /// and the room a booking holds is written on its card.
+  bool _allResources = false;
+
+  /// Every resource of the day by id, for names and types on cards and
+  /// for column drags.
+  Map<int, AgendaResource> _byId = const {};
+
   /// Columns staff chose to hide from the sidebar.
   final Set<int> _hidden = {};
 
@@ -127,6 +142,67 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
   int? _resizeItem;
   double _resizeDy = 0;
 
+  /// The scrolling day, to know where its edges are on screen.
+  final _viewportKey = GlobalKey();
+  double _bodyHeight = 0;
+
+  /// Where the finger or mouse is while a card, a sweep or a stretch is
+  /// under way; near an edge of the day the view scrolls on its own.
+  Offset? _edgePointer;
+  Timer? _edgeTimer;
+
+  void _trackEdge(Offset global) {
+    _edgePointer = global;
+    _edgeTimer ??= Timer.periodic(
+      const Duration(milliseconds: 16),
+      (_) => _edgeTick(),
+    );
+  }
+
+  void _stopEdge() {
+    _edgeTimer?.cancel();
+    _edgeTimer = null;
+    _edgePointer = null;
+  }
+
+  void _edgeTick() {
+    final p = _edgePointer;
+    final box = _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (p == null || box == null || !box.attached) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    const zone = 64.0, maxSpeed = 16.0;
+    double speed(double into) => maxSpeed * (1 - into / zone).clamp(0.0, 1.0);
+
+    var dy = 0.0;
+    if (p.dy < rect.top + zone) dy = -speed(p.dy - rect.top);
+    if (p.dy > rect.bottom - zone) dy = speed(rect.bottom - p.dy);
+    if (dy != 0 && _vScroll.hasClients) {
+      final pos = _vScroll.position;
+      final to = (pos.pixels + dy).clamp(0.0, pos.maxScrollExtent).toDouble();
+      final moved = to - pos.pixels;
+      if (moved != 0) {
+        pos.jumpTo(to);
+        // A sweep or a stretch keeps following the finger as the day moves.
+        setState(() {
+          if (_selColumn != null) {
+            _selB = (_selB + moved).clamp(0.0, _bodyHeight).toDouble();
+          }
+          if (_resizeItem != null) _resizeDy += moved;
+        });
+      }
+    }
+
+    var dx = 0.0;
+    final left = rect.left + _rulerWidth;
+    if (p.dx < left + zone) dx = -speed(p.dx - left);
+    if (p.dx > rect.right - zone) dx = speed(rect.right - p.dx);
+    if (dx != 0 && _hBody.hasClients) {
+      final pos = _hBody.position;
+      final to = (pos.pixels + dx).clamp(0.0, pos.maxScrollExtent).toDouble();
+      if (to != pos.pixels) pos.jumpTo(to);
+    }
+  }
+
   late final StateController<DateTime?> _visible;
 
   @override
@@ -144,6 +220,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
 
   @override
   void dispose() {
+    _edgeTimer?.cancel();
     final visible = _visible;
     Future.microtask(() {
       // The whole scope may be going away with us (logout, app exit).
@@ -185,6 +262,10 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
     final theme = Theme.of(context);
     final online = ref.watch(canReserveProvider);
     final dayAsync = ref.watch(agendaDayProvider(_date));
+    final pulled = dayAsync.valueOrNull;
+    if (pulled != null) {
+      _byId = {for (final r in _everyResource(pulled)) r.id: r};
+    }
     ref.watch(clockTickProvider);
     final wide = MediaQuery.of(context).size.width >= 1150;
 
@@ -347,6 +428,16 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
               builder: (_) => const _SearchDialog(),
             ),
           ),
+          if (day != null && _hasMoreColumns(day))
+            Padding(
+              padding: const EdgeInsetsDirectional.only(end: 4),
+              child: FilterChip(
+                selected: _allResources,
+                avatar: const Icon(Icons.meeting_room_outlined, size: 18),
+                label: Text(l10n.translate('res_all_resources')),
+                onSelected: (v) => setState(() => _allResources = v),
+              ),
+            ),
           IconButton(
             tooltip: l10n.translate('refresh'),
             onPressed: online && !_pulling ? _pull : null,
@@ -416,7 +507,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
 
   /// "2 to sort out": overlapping bookings, opening the conflicts panel.
   Widget _conflictChip(ThemeData theme, AppLocalizations l10n, AgendaDay day) {
-    final resources = _allColumns(day).whereType<AgendaResource>().toList();
+    final resources = _everyResource(day);
     final n = findConflicts(day, resources).length;
     if (n == 0) return const SizedBox.shrink();
     final cs = theme.colorScheme;
@@ -641,32 +732,56 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
 
   // ── Columns and time ─────────────────────────────────────────────────────
 
-  /// Every column the day can show: its resources as pulled, or the synced
-  /// list when it was never pulled; "unassigned" (null) only when a service
-  /// has no resource drawn here.
+  /// Every resource of the day: as pulled, or the synced list when it was
+  /// never pulled. People first, then rooms, chairs…
+  List<AgendaResource> _everyResource(AgendaDay day) {
+    return day.resources.isNotEmpty
+          ? day.resources
+                .where((r) => r.isActive || _usedBy(day, r.id))
+                .toList()
+          : [
+              for (final Resource r
+                  in ref.watch(resourcesProvider).valueOrNull ?? const [])
+                AgendaResource(
+                  id: r.id,
+                  name: r.name,
+                  type: r.type,
+                  color: r.color,
+                  sortOrder: r.sortOrder,
+                  capacity: r.capacity,
+                ),
+            ]
+      ..sort((a, b) {
+        final t = resourceTypeRank(a.type).compareTo(resourceTypeRank(b.type));
+        if (t != 0) return t;
+        final s = a.sortOrder.compareTo(b.sortOrder);
+        return s != 0 ? s : a.name.compareTo(b.name);
+      });
+  }
+
+  /// The columns the server suggests (`defaultColumn`): the staff when the
+  /// business has staff, else everything. An older server sends no flag;
+  /// the same rule is applied here.
+  List<AgendaResource> _defaultColumns(List<AgendaResource> every) {
+    if (every.any((r) => r.defaultColumn != null)) {
+      final flagged = every.where((r) => r.defaultColumn == true).toList();
+      return flagged.isEmpty ? every : flagged;
+    }
+    final staff = every.where((r) => r.isStaff && r.isActive).toList();
+    return staff.isEmpty ? every : staff;
+  }
+
+  /// Some resources are not columns until the toggle shows them.
+  bool _hasMoreColumns(AgendaDay day) {
+    final every = _everyResource(day);
+    return _defaultColumns(every).length < every.length;
+  }
+
+  /// The columns drawn; "unassigned" (null) only when a service holds
+  /// nothing drawn here.
   List<AgendaResource?> _allColumns(AgendaDay day) {
-    final List<AgendaResource> cols =
-        day.resources.isNotEmpty
-              ? day.resources
-                    .where((r) => r.isActive || _usedBy(day, r.id))
-                    .toList()
-              : [
-                  for (final Resource r
-                      in ref.watch(resourcesProvider).valueOrNull ?? const [])
-                    AgendaResource(
-                      id: r.id,
-                      name: r.name,
-                      type: r.type,
-                      color: r.color,
-                      sortOrder: r.sortOrder,
-                      capacity: r.capacity,
-                    ),
-                ]
-          ..sort((a, b) {
-            if (a.isStaff != b.isStaff) return a.isStaff ? -1 : 1;
-            final s = a.sortOrder.compareTo(b.sortOrder);
-            return s != 0 ? s : a.name.compareTo(b.name);
-          });
+    final every = _everyResource(day);
+    final cols = _allResources ? every : _defaultColumns(every);
     final ids = cols.map((c) => c.id).toSet();
     final orphan = day.reservations
         .where((r) => r.holdsSlot)
@@ -743,6 +858,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
     }
     final (startHour, endHour) = _hourRange(day);
     final bodyHeight = (endHour - startHour) * _hourHeight;
+    _bodyHeight = bodyHeight;
 
     if (!_scrolledToNow) {
       _scrolledToNow = true;
@@ -765,6 +881,19 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
           (box.maxWidth - _rulerWidth) / columns.length,
         );
         final totalWidth = colWidth * columns.length;
+        // When every column fits, a sideways swipe turns the page to the
+        // next or previous day, as in a paper diary.
+        final fits = totalWidth <= box.maxWidth - _rulerWidth + 0.5;
+        void swiped(DragEndDetails d) {
+          final v = d.primaryVelocity ?? 0;
+          if (v.abs() < 300) return;
+          final rtl = Directionality.of(context) == TextDirection.rtl;
+          final forward = rtl ? v > 0 : v < 0;
+          _goTo(
+            DateTime(_date.year, _date.month, _date.day + (forward ? 1 : -1)),
+          );
+        }
+
         return Column(
           children: [
             SizedBox(
@@ -790,38 +919,46 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
             ),
             const Divider(height: 1),
             Expanded(
-              child: SingleChildScrollView(
-                controller: _vScroll,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _ruler(theme, startHour, endHour),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        controller: _hBody,
-                        scrollDirection: Axis.horizontal,
-                        child: SizedBox(
-                          width: totalWidth,
-                          height: bodyHeight,
-                          child: Row(
-                            children: [
-                              for (final c in columns)
-                                _column(
-                                  context,
-                                  day,
-                                  c,
-                                  columns,
-                                  colWidth,
-                                  bodyHeight,
-                                  startHour,
-                                  online,
-                                ),
-                            ],
+              child: GestureDetector(
+                supportedDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.stylus,
+                },
+                onHorizontalDragEnd: fits ? swiped : null,
+                child: SingleChildScrollView(
+                  key: _viewportKey,
+                  controller: _vScroll,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _ruler(theme, startHour, endHour),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          controller: _hBody,
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: totalWidth,
+                            height: bodyHeight,
+                            child: Row(
+                              children: [
+                                for (final c in columns)
+                                  _column(
+                                    context,
+                                    day,
+                                    c,
+                                    columns,
+                                    colWidth,
+                                    bodyHeight,
+                                    startHour,
+                                    online,
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -868,7 +1005,12 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  c?.name ?? l10n.translate('res_unassigned'),
+                  c?.name ??
+                      l10n.translate(
+                        _allResources || !_hasMoreColumns(day)
+                            ? 'res_unassigned'
+                            : 'res_no_person',
+                      ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700),
@@ -983,21 +1125,28 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
     // Sweeping: press-and-hold then slide (touch), or click-and-drag (mouse).
     void selStart(double y) {
       HapticFeedback.selectionClick();
+      _hover = null;
       setState(() {
         _selColumn = c!.id;
         _selA = _selB = y;
       });
     }
 
-    void selMove(double y) =>
-        setState(() => _selB = y.clamp(0.0, height).toDouble());
-    void selEnd() => _openQuick(
-      c!,
-      columns,
-      startHour,
-      math.min(_selA, _selB),
-      math.max(_selA, _selB),
-    );
+    void selMove(double y, Offset global) {
+      _trackEdge(global);
+      setState(() => _selB = y.clamp(0.0, height).toDouble());
+    }
+
+    void selEnd() {
+      _stopEdge();
+      _openQuick(
+        c!,
+        columns,
+        startHour,
+        math.min(_selA, _selB),
+        math.max(_selA, _selB),
+      );
+    }
 
     return Builder(
       builder: (colContext) {
@@ -1044,7 +1193,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                   ? (d) => selStart(d.localPosition.dy)
                   : null,
               onLongPressMoveUpdate: canPick
-                  ? (d) => selMove(d.localPosition.dy)
+                  ? (d) => selMove(d.localPosition.dy, d.globalPosition)
                   : null,
               onLongPressEnd: canPick ? (_) => selEnd() : null,
               child: GestureDetector(
@@ -1053,7 +1202,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                     ? (d) => selStart(d.localPosition.dy)
                     : null,
                 onVerticalDragUpdate: canPick
-                    ? (d) => selMove(d.localPosition.dy)
+                    ? (d) => selMove(d.localPosition.dy, d.globalPosition)
                     : null,
                 onVerticalDragEnd: canPick ? (_) => selEnd() : null,
                 child: MouseRegion(
@@ -1147,7 +1296,9 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                         if (selecting) _selection(cs, startHour),
                         if (c != null)
                           for (final seg in _preview)
-                            if ((seg.resourceId ?? _previewDefault) == c.id)
+                            if (seg.resourceIds.contains(c.id) ||
+                                (c.id == _previewDefault &&
+                                    !seg.resourceIds.any(ids.contains)))
                               _segmentBox(cs, seg.start, seg.end, startHour),
                         if (_ghost != null && _ghost!.column == c?.id)
                           _ghostBox(
@@ -1440,7 +1591,8 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
     final inProgress = r.timeStatus() == BookingTimeStatus.inProgress;
     final converted = r.status == ReservationStatus.converted;
     final icon = _statusIcon(r.status);
-    final movable = online && c != null && (r.isEditable || converted);
+    // Unassigned cards move too: dropping one on a column assigns it.
+    final movable = online && (r.isEditable || converted);
     final timeEnd = stretching
         ? it.startAt.add(
             Duration(
@@ -1513,7 +1665,11 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                   ),
                 if (height > 54)
                   Text(
-                    it.name,
+                    [
+                      it.name,
+                      for (final id in it.resourceIds)
+                        if (id != c?.id && _byId[id] != null) _byId[id]!.name,
+                    ].join(' · '),
                     maxLines: height > 76 ? 2 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
@@ -1538,7 +1694,8 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                 left: 0,
                 right: 0,
                 bottom: 0,
-                height: 14,
+                // A fingertip needs more than a mouse pointer.
+                height: _mouse ? 14 : 22,
                 child: MouseRegion(
                   cursor: SystemMouseCursors.resizeUpDown,
                   child: GestureDetector(
@@ -1547,8 +1704,10 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                       _resizeItem = it.id;
                       _resizeDy = 0;
                     }),
-                    onVerticalDragUpdate: (d) =>
-                        setState(() => _resizeDy += d.delta.dy),
+                    onVerticalDragUpdate: (d) {
+                      _trackEdge(d.globalPosition);
+                      setState(() => _resizeDy += d.delta.dy);
+                    },
                     onVerticalDragEnd: (_) => _finishResize(
                       it,
                       timeEnd,
@@ -1556,8 +1715,8 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
                     ),
                     child: Center(
                       child: Container(
-                        width: 28,
-                        height: 4,
+                        width: _mouse ? 28 : 40,
+                        height: _mouse ? 4 : 5,
                         decoration: BoxDecoration(
                           color: accent.withValues(alpha: 0.6),
                           borderRadius: BorderRadius.circular(2),
@@ -1570,6 +1729,31 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
             ],
           );
 
+    Widget dragWith(
+      Set<PointerDeviceKind> devices,
+      Duration? delay,
+      Widget child,
+    ) => _DeviceDraggable<_Drag>(
+      devices: devices,
+      delay: delay,
+      data: _Drag(r, it, c?.id),
+      dragAnchorStrategy: childDragAnchorStrategy,
+      onDragStarted: delay == null ? null : HapticFeedback.mediumImpact,
+      onDragUpdate: (d) => _trackEdge(d.globalPosition),
+      onDragEnd: (_) {
+        _stopEdge();
+        setState(() => _ghost = null);
+      },
+      feedback: SizedBox(
+        width: laneWidth - 2,
+        height: height,
+        // See-through, so the landing time outlined beneath shows.
+        child: Opacity(opacity: 0.45, child: card),
+      ),
+      childWhenDragging: Opacity(opacity: 0.25, child: card),
+      child: child,
+    );
+
     return Positioned(
       top: top + 1,
       height: height,
@@ -1577,39 +1761,26 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
       width: laneWidth - 2,
       child: !movable
           ? withHandle
-          : _mouse
-          // Mouse: grab and go, like a desktop agenda.
-          ? Draggable<_Drag>(
-              data: _Drag(r, it, c.id),
-              dragAnchorStrategy: childDragAnchorStrategy,
-              onDragEnd: (_) => setState(() => _ghost = null),
-              feedback: SizedBox(
-                width: laneWidth - 2,
-                height: height,
-                // See-through, so the landing time outlined beneath shows.
-                child: Opacity(opacity: 0.45, child: card),
-              ),
-              childWhenDragging: Opacity(opacity: 0.25, child: card),
-              child: MouseRegion(
+          // Both always there, each answering its own device: a mouse grabs
+          // at once like a desktop agenda, a finger holds first so scrolling
+          // the day never moves a card. Never swapped on the fly, which
+          // would drop a drag already under way.
+          : dragWith(
+              const {PointerDeviceKind.mouse},
+              null,
+              MouseRegion(
                 cursor: SystemMouseCursors.grab,
-                child: withHandle,
+                child: dragWith(
+                  const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.stylus,
+                    PointerDeviceKind.invertedStylus,
+                    PointerDeviceKind.unknown,
+                  },
+                  const Duration(milliseconds: 350),
+                  withHandle,
+                ),
               ),
-            )
-          // Finger: a short hold first, so scrolling never moves a card.
-          : LongPressDraggable<_Drag>(
-              data: _Drag(r, it, c.id),
-              delay: const Duration(milliseconds: 350),
-              dragAnchorStrategy: childDragAnchorStrategy,
-              onDragStarted: HapticFeedback.mediumImpact,
-              onDragEnd: (_) => setState(() => _ghost = null),
-              feedback: SizedBox(
-                width: laneWidth - 2,
-                height: height,
-                // See-through, so the landing time outlined beneath shows.
-                child: Opacity(opacity: 0.45, child: card),
-              ),
-              childWhenDragging: Opacity(opacity: 0.25, child: card),
-              child: withHandle,
             ),
     );
   }
@@ -1755,10 +1926,13 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
             : null,
       );
     } else if (d.item.id != null) {
-      // One service of several moves on its own.
+      // One service of several moves on its own. The column it lands on
+      // replaces the resource of the same kind (a person for a person, a
+      // room for a room), as the server does for a whole-booking move.
       final ids = [
         for (final id in d.item.resourceIds)
-          if (id == d.fromResourceId) target.id else id,
+          if ((_byId[id]?.type ?? '') != target.type) id,
+        target.id,
       ];
       await runReservationWrite(
         ref,
@@ -1795,6 +1969,7 @@ class _AgendaScreenState extends ConsumerState<AgendaScreen> {
     DateTime newEnd, {
     bool tentative = false,
   }) async {
+    _stopEdge();
     setState(() {
       _resizeItem = null;
       _resizeDy = 0;
@@ -2095,5 +2270,37 @@ class _SearchDialogState extends ConsumerState<_SearchDialog> {
         ),
       ],
     );
+  }
+}
+
+/// A [Draggable] that answers only [devices], at once or after [delay].
+class _DeviceDraggable<T extends Object> extends Draggable<T> {
+  final Set<PointerDeviceKind> devices;
+  final Duration? delay;
+
+  const _DeviceDraggable({
+    required this.devices,
+    this.delay,
+    required super.child,
+    required super.feedback,
+    super.data,
+    super.childWhenDragging,
+    super.dragAnchorStrategy,
+    super.onDragStarted,
+    super.onDragUpdate,
+    super.onDragEnd,
+  });
+
+  @override
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) {
+    final MultiDragGestureRecognizer recognizer = delay == null
+        ? ImmediateMultiDragGestureRecognizer(supportedDevices: devices)
+        : DelayedMultiDragGestureRecognizer(
+            delay: delay!,
+            supportedDevices: devices,
+          );
+    return recognizer..onStart = onStart;
   }
 }

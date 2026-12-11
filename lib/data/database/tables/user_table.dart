@@ -18,5 +18,11 @@ class Users extends Table {
   DateTimeColumn get updatedAt => dateTime().clientDefault(() => DateTime.now())();
   DateTimeColumn get lastLogin => dateTime().nullable()();
   TextColumn get displayName => text().nullable()();
+
+  /// Staff PIN and RFID badge UID from the backend, in plain text (the
+  /// backend's ruling: the admin reads them in the back office) — see
+  /// services/staff_identity.dart.
+  TextColumn get staffPin => text().nullable()();
+  TextColumn get staffBadge => text().nullable()();
 }
 

@@ -345,6 +345,12 @@ class CurrentOrder {
   /// Code of the reservation this cart was rung up from; pushed with the
   /// order as `reservationCode` so the server links the two.
   final String? reservationCode;
+
+  /// Sales channel the lines are priced on (docs/SALES_CHANNELS_CONTRACT.md)
+  /// and its name at the time it was picked. Null = house prices. The name is
+  /// what prints and syncs, so a channel deleted later still shows.
+  final int? salesChannelId;
+  final String? salesChannelName;
   final int numberOfPersons; // Number of persons for the order
 
   /// Tip stored on the server via `PATCH /api/orders/{id}/tip`. NOT included
@@ -418,6 +424,8 @@ class CurrentOrder {
     this.deliveryAddress,
     this.reference,
     this.reservationCode,
+    this.salesChannelId,
+    this.salesChannelName,
     this.numberOfPersons = 1,
     this.tip = 0.0,
     this.deliveryFee,
@@ -527,6 +535,10 @@ class CurrentOrder {
     /// This flag is how the cashier's "remove the fee" action round-trips, and
     /// it wins over [deliveryFee] if both are given.
     bool clearDeliveryFee = false,
+    int? salesChannelId,
+    String? salesChannelName,
+    /// Back to house prices: same null problem as [clearDeliveryFee].
+    bool clearSalesChannel = false,
   }) {
     return CurrentOrder(
       orderId: orderId ?? this.orderId,
@@ -558,6 +570,12 @@ class CurrentOrder {
       loadedAt: loadedAt ?? this.loadedAt,
       loadedLineIds: loadedLineIds ?? this.loadedLineIds,
       tagIds: tagIds ?? this.tagIds,
+      salesChannelId: clearSalesChannel
+          ? null
+          : (salesChannelId ?? this.salesChannelId),
+      salesChannelName: clearSalesChannel
+          ? null
+          : (salesChannelName ?? this.salesChannelName),
     );
   }
 
@@ -721,6 +739,25 @@ class OrderFullDetails {
 }
 
 // Model for paginated order results
+/// A waiter's orders over a window — see [OrderRepository.waiterTotals].
+class WaiterTotals {
+  const WaiterTotals({
+    required this.orders,
+    required this.paid,
+    required this.owed,
+    required this.owedOrders,
+  });
+
+  final int orders;
+
+  /// Paid tickets on those orders.
+  final double paid;
+
+  /// What is still owed on them, and on how many.
+  final double owed;
+  final int owedOrders;
+}
+
 class PaginatedOrders {
   final List<OrderFullDetails> orders;
   final int totalCount;

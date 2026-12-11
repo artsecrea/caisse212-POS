@@ -60,6 +60,9 @@ class KitchenBoardOrder {
   /// Take-away / delivery reference.
   final String? reference;
 
+  /// Sales channel snapshot (Glovo, Jumia…), null for a house order.
+  final String? channel;
+
   const KitchenBoardOrder({
     required this.id,
     required this.code,
@@ -69,6 +72,7 @@ class KitchenBoardOrder {
     required this.lines,
     this.rush = false,
     this.reference,
+    this.channel,
   });
 
   Iterable<KitchenBoardLine> get _open => lines.where((l) => !l.isDone);
@@ -224,6 +228,7 @@ class KitchenBoardService {
             type: orders[e.key]!.type,
             rush: orders[e.key]!.priority > 0,
             reference: orders[e.key]!.reference,
+            channel: orders[e.key]!.salesChannelName,
             lines: e.value..sort((a, b) => a.kitchenAt.compareTo(b.kitchenAt)),
           ),
       ];

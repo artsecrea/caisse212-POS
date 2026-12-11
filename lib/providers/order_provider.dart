@@ -20,6 +20,7 @@ import '../services/printing_service.dart';
 import '../services/activity_log_service.dart';
 import '../utils/customer_display.dart';
 import '../utils/order_code.dart';
+import 'staff_id_provider.dart';
 import 'database_providers.dart';
 import 'network_provider.dart';
 import 'settings_provider.dart';
@@ -27,6 +28,9 @@ import '../services/waiter_kitchen_events.dart';
 import '../services/product_cost_resolver.dart';
 import '../services/z_day_resolver.dart';
 import '../services/pos_notifications.dart';
+import '../services/sales_channel_pricing.dart';
+import '../domain/models/sales_channel.dart';
+import 'sales_channel_provider.dart';
 
 // Current Order State Provider
 /// What an order contains, condensed for a pick-list row.
@@ -333,6 +337,8 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       // explicitly stops "clear the customer" from silently erasing it.
       deliveryFee: state.deliveryFee,
       reservationCode: state.reservationCode,
+      salesChannelId: state.salesChannelId,
+      salesChannelName: state.salesChannelName,
     );
   }
 
@@ -367,6 +373,8 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       // explicitly stops "clear the customer" from silently erasing it.
       deliveryFee: state.deliveryFee,
       reservationCode: state.reservationCode,
+      salesChannelId: state.salesChannelId,
+      salesChannelName: state.salesChannelName,
     );
   }
 
@@ -398,6 +406,8 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       // explicitly stops "clear the customer" from silently erasing it.
       deliveryFee: state.deliveryFee,
       reservationCode: state.reservationCode,
+      salesChannelId: state.salesChannelId,
+      salesChannelName: state.salesChannelName,
     );
   }
 
@@ -440,6 +450,8 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
             reference: state.reference,
             numberOfPersons: state.numberOfPersons,
             reservationCode: state.reservationCode,
+            salesChannelId: state.salesChannelId,
+            salesChannelName: state.salesChannelName,
             tip: state.tip,
             deliveryFee: state.deliveryFee,
           )
@@ -459,6 +471,40 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
     state = type == 'DINE_IN'
         ? state.copyWith(type: type, reference: '')
         : state.copyWith(type: type);
+  }
+
+  /// The channel the open ticket is priced on, or null for house prices (or
+  /// a channel deleted since it was picked).
+  SalesChannel? get salesChannel =>
+      _ref?.read(salesChannelByIdProvider(state.salesChannelId));
+
+  /// Puts the ticket on [to] (null = house prices) and re-prices every unpaid
+  /// line that still carries the old channel's price — see [repriceItems] for
+  /// what is left alone. Refused (false) once part of the ticket is paid: the
+  /// paid amount was worked out on the old prices.
+  Future<bool> setSalesChannel(SalesChannel? to) async {
+    if (state.hasPaidItems) return false;
+    if (to?.id == state.salesChannelId) return true;
+    final ref = _ref;
+    // An amount split pays part of the order without marking any line, so
+    // the cart alone cannot tell: ask the tickets.
+    if (ref != null && state.orderId != null && await hasPaymentOn(
+        ref.read(databaseProvider), state.orderId!)) {
+      return false;
+    }
+    final from = salesChannel;
+    final house = ref == null
+        ? const HousePrices()
+        : await HousePrices.load(ref.read(databaseProvider), state.items);
+    // Re-read the cart after the await: a line added meanwhile is re-priced
+    // too (or left alone when its product was not in the lookup).
+    state = state.copyWith(
+      items: repriceItems(state.items, from: from, to: to, house: house),
+      salesChannelId: to?.id,
+      salesChannelName: to?.name,
+      clearSalesChannel: to == null,
+    );
+    return true;
   }
 
   void setDeliveryAddress(String? address) {
@@ -831,6 +877,23 @@ class OrderRepository {
     }
   }
 
+  /// The waiter who identified at the till by PIN or badge, when their orders
+  /// go in their name (docs/STAFF_ID_CONTRACT.md).
+  int? _identifiedWaiterId() {
+    final ref = _ref;
+    if (ref == null || !ref.read(staffIdSettingsProvider).assignWaiter) {
+      return null;
+    }
+    final who = ref.read(currentStaffProvider);
+    return who != null && who.isWaiter ? who.id : null;
+  }
+
+  /// `Orders.source` for what the till writes: `WAITER` while a waiter who
+  /// identified by PIN or badge works the till, `POS` otherwise — so the X/Z
+  /// source band counts them with the waiter app's orders.
+  String _identifiedSource() =>
+      _ref?.read(currentStaffProvider)?.isWaiter == true ? 'WAITER' : 'POS';
+
   Future<int> saveOrder(
     CurrentOrder order,
     int userId, {
@@ -897,8 +960,10 @@ class OrderRepository {
               address: Value(order.deliveryAddress),
               reference: Value(_blankToNull(order.reference)),
               reservationCode: Value(order.reservationCode),
+              salesChannelId: Value(order.salesChannelId),
+              salesChannelName: Value(order.salesChannelName),
               tableId: Value(order.tableId),
-              source: Value('POS'),
+              source: Value(_identifiedSource()),
               sourceId: Value(null),
               discountPercentage: Value(order.discountPercentage),
               // Only persist a tip when the cashier actually entered one — keeps
@@ -913,7 +978,7 @@ class OrderRepository {
                   : const Value.absent(),
               createdBy: Value(userId),
               takenBy: Value(userId),
-              waiterId: Value(order.waiterId),
+              waiterId: Value(order.waiterId ?? _identifiedWaiterId()),
               persons: Value(order.numberOfPersons),
               clientId: Value(order.customerId),
               commercialId: Value(order.commercialId),
@@ -1243,6 +1308,9 @@ class OrderRepository {
           reservationCode: order.reservationCode == null
               ? const Value.absent()
               : Value(order.reservationCode),
+          // Written both ways: going back to house prices clears it.
+          salesChannelId: Value(order.salesChannelId),
+          salesChannelName: Value(order.salesChannelName),
           // The header's z_day was computed above but only ever written onto the
           // lines, so an order that arrived without one (a delivery-queue order,
           // a legacy row) kept a null header z_day while its lines carried the
@@ -1820,7 +1888,7 @@ class OrderRepository {
               unitaryPrice: Value(price),
               amount: Value(entry.value * price),
               wasSentToKitchen: Value((kitchenSent[entry.key] ?? 0) > 0),
-              source: const Value('POS'),
+              source: Value(_identifiedSource()),
               removedBy: Value(actor?.id),
               removedByName: Value(actor?.effectiveDisplayName),
             );
@@ -1915,6 +1983,9 @@ class OrderRepository {
           'address': order.deliveryAddress,
           if (referenceForSync(order.reference) case final ref?)
             'reference': ref,
+          'salesChannelId': order.salesChannelId ?? 0,
+          if (order.salesChannelName != null)
+            'salesChannelName': order.salesChannelName,
         },
       );
       _logger.info('Queued update operation for order code=$orderCode');
@@ -2233,6 +2304,8 @@ class OrderRepository {
       deliveryAddress: order.address,
       reference: order.reference,
       reservationCode: order.reservationCode,
+      salesChannelId: order.salesChannelId,
+      salesChannelName: order.salesChannelName,
       tip: order.tip ?? 0.0,
       // Straight through — null stays null so "no fee" never becomes "free".
       deliveryFee: order.deliveryFee,
@@ -3366,10 +3439,58 @@ class OrderRepository {
   /// Correlated on `orders.id`, so it filters inside the query.
   static final Expression<bool> unpaidOrderSql = CustomExpression<bool>(
     "(orders.status <> 'CANCELED' AND $_orderTotalSql > 0 AND "
-    '(SELECT COALESCE(SUM(t.amount), 0) FROM tickets t '
-    'WHERE t.order_id = orders.id AND t.is_paid = 1 AND t.is_cancelled = 0)'
-    ' + 0.005 < $_orderTotalSql)',
+    '$_orderPaidSql + 0.005 < $_orderTotalSql)',
   );
+
+  /// What the paid, uncancelled tickets of the order add up to.
+  static const _orderPaidSql =
+      '(SELECT COALESCE(SUM(t.amount), 0) FROM tickets t '
+      'WHERE t.order_id = orders.id AND t.is_paid = 1 AND t.is_cancelled = 0)';
+
+  /// A waiter's orders, paid and still owed, with the same money as the
+  /// orders screen and the unpaid gate ([unpaidOrderSql]). Cancelled orders
+  /// are left out. Scoped like the orders screen: a session, a date range,
+  /// both or neither (every order the waiter ever had); [unpaidOnly] keeps
+  /// only what is still owed, whatever its date.
+  Future<WaiterTotals> waiterTotals(
+    int waiterId, {
+    int? sessionId,
+    DateTime? startDate,
+    DateTime? endDate,
+    bool unpaidOnly = false,
+  }) async {
+    final filter = await _ordersFilter(
+      waiterId: waiterId,
+      excludeCanceled: true,
+      unpaidOnly: unpaidOnly,
+      sessionIds: {if (sessionId != null) sessionId},
+      startDate: startDate,
+      endDate: endDate,
+    );
+    final total = CustomExpression<double>(_orderTotalSql);
+    final paid = CustomExpression<double>(_orderPaidSql);
+    final rows = await (_database.selectOnly(_database.orders)
+          ..addColumns([total, paid])
+          ..where(filter))
+        .get();
+    var orders = 0;
+    var paidSum = 0.0;
+    var owed = 0.0;
+    var owedOrders = 0;
+    for (final r in rows) {
+      orders++;
+      final t = r.read(total) ?? 0;
+      final p = r.read(paid) ?? 0;
+      paidSum += p;
+      // Same epsilon as [unpaidOrderSql]: rounding never makes a debt.
+      if (t > 0 && p + 0.005 < t) {
+        owed += t - p;
+        owedOrders++;
+      }
+    }
+    return WaiterTotals(
+        orders: orders, paid: paidSum, owed: owed, owedOrders: owedOrders);
+  }
 
   static const _orderLinesSql =
       '(SELECT COALESCE(SUM(((op.unitary_price + COALESCE((SELECT SUM(c.price * c.quantity) '

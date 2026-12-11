@@ -49,4 +49,12 @@ class ActivityAction {
   static const String posCommand = 'POS_COMMAND';
   // Cashier rang a waiter's phone over the LAN push channel.
   static const String waiterCalled = 'WAITER_CALLED';
+  // Cash out of the drawer (docs/EXPENSES_CONTRACT.md).
+  static const String expenseCreated = 'EXPENSE_CREATED';
+  static const String expenseModified = 'EXPENSE_MODIFIED';
+  static const String expenseCanceled = 'EXPENSE_CANCELED';
+  // Someone identified at a locked till with a PIN or a badge
+  // (docs/STAFF_ID_CONTRACT.md).
+  static const String staffSwitch = 'STAFF_SWITCH';
+  static const String staffBadgeAssigned = 'STAFF_BADGE_ASSIGNED';
 }

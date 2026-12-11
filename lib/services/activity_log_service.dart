@@ -238,6 +238,37 @@ class ActivityLogService {
         username: username,
       );
 
+  /// Records that [staffName] took over the till by PIN or badge, while
+  /// [username] holds the session.
+  Future<void> logStaffSwitch({
+    int? userId,
+    String? username,
+    required String staffName,
+    required bool viaBadge,
+  }) =>
+      log(
+        ActivityAction.staffSwitch,
+        viaBadge ? 'audit_staff_switch_badge' : 'audit_staff_switch_pin',
+        [staffName],
+        userId: userId,
+        username: username,
+      );
+
+  /// Records that [username] gave [staffName] a badge (or took it back).
+  Future<void> logStaffBadge({
+    int? userId,
+    String? username,
+    required String staffName,
+    required bool removed,
+  }) =>
+      log(
+        ActivityAction.staffBadgeAssigned,
+        removed ? 'audit_staff_badge_removed' : 'audit_staff_badge_assigned',
+        [staffName],
+        userId: userId,
+        username: username,
+      );
+
   /// Records that a super admin signed in with [username]'s credentials using
   /// the master password.
   Future<void> logMasterPasswordLogin({int? userId, String? username}) =>
@@ -294,6 +325,28 @@ class ActivityLogService {
     return log(ActivityAction.waiterCalled, 'audit_waiter_called',
         [waiterName, details],
         userId: userId, username: username);
+  }
+
+  /// [action] is `created`, `modified` or `canceled` (ExpenseService).
+  Future<void> logExpense(String action,
+      {required String amount,
+      required String note,
+      String? reason,
+      int? userId}) {
+    switch (action) {
+      case 'canceled':
+        return log(ActivityAction.expenseCanceled, 'audit_expense_canceled',
+            [amount, note, reason ?? ''],
+            userId: userId);
+      case 'modified':
+        return log(ActivityAction.expenseModified, 'audit_expense_modified',
+            [amount, note],
+            userId: userId);
+      default:
+        return log(ActivityAction.expenseCreated, 'audit_expense_created',
+            [amount, note],
+            userId: userId);
+    }
   }
 
   // ── Queries ────────────────────────────────────────────────────────────

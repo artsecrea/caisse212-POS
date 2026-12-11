@@ -31,6 +31,7 @@ import '../services/pending_operations_service.dart';
 import '../services/sync_job_service.dart';
 import '../services/barcode_scanner_service.dart';
 import '../utils/pos_log.dart';
+import 'order_provider.dart' show orderRepositoryProvider;
 
 // Database Provider
 final databaseProvider = Provider<AppDatabase>((ref) {
@@ -906,46 +907,17 @@ final waitersByAreaProvider = FutureProvider.autoDispose.family<List<Waiter>, in
 });
 
 /// Get waiter statistics: active orders count and total unpaid amount
+/// A waiter's open orders and what is still owed on them, for the waiter
+/// picker. Same money as the orders screen and the unpaid gate: orders are
+/// born COMPLETED, so "open" means unpaid ([OrderRepository.waiterTotals]),
+/// never a status.
 final waiterStatsProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, int>((ref, waiterId) async {
-  final database = ref.watch(databaseProvider);
-
-  // Get all orders assigned to this waiter (not completed/cancelled)
-  final ordersQuery = database.select(database.orders)
-    ..where((tbl) => tbl.waiterId.equals(waiterId))
-    ..where((tbl) => tbl.status.isNotIn(['COMPLETED', 'DELIVERED', 'CANCELLED']));
-
-  final orders = await ordersQuery.get();
-  int totalOrders = orders.length;
-  double unpaidTotal = 0.0;
-
-  for (final order in orders) {
-    // Get all order products for this order
-    final products = await (database.select(database.orderProducts)
-      ..where((tbl) => tbl.orderId.equals(order.id)))
-      .get();
-
-    for (final product in products) {
-      // Only count unpaid items (no ticketId)
-      if (product.ticketId == null) {
-        // Get component prices for this product
-        final components = await (database.select(database.orderProductComponents)
-          ..where((tbl) => tbl.orderProductId.equals(product.id)))
-          .get();
-        
-        double componentTotal = 0.0;
-        for (final comp in components) {
-          componentTotal += comp.price * comp.quantity;
-        }
-        
-        final itemTotal = (product.unitaryPrice + componentTotal) * product.quantity;
-        unpaidTotal += itemTotal;
-      }
-    }
-  }
-
+  final totals = await ref
+      .watch(orderRepositoryProvider)
+      .waiterTotals(waiterId, unpaidOnly: true);
   return {
-    'totalOrders': totalOrders,
-    'unpaidTotal': unpaidTotal,
+    'totalOrders': totals.owedOrders,
+    'unpaidTotal': totals.owed,
   };
 });
 

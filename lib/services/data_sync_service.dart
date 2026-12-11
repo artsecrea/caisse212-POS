@@ -21,8 +21,10 @@ import '../domain/models/business_day_config.dart';
 import '../domain/models/session_rules.dart';
 import '../domain/models/order_tag_codec.dart';
 import '../domain/models/split_bill.dart';
+import 'expense_sync.dart';
 import 'notification_outbox.dart';
 import 'z_day_resolver.dart';
+import 'staff_identity.dart' show normalizeStaffSecret;
 import 'z_rules.dart' show formatZDay, formatLocalMillis;
 
 /// A product's `preparingDuration` as stored: whole minutes, or null when the
@@ -318,6 +320,8 @@ class DataSyncService {
       await _apiService.refreshSubscription();
       await _apiService.refreshRefundPolicy();
       await syncOrderTagCatalogue();
+      await syncExpenseCategories();
+      await syncSalesChannels();
       final users = await _apiService.fetchUsers();
 
       onProgress?.call('Fetching categories...', 0.12);
@@ -551,9 +555,21 @@ class DataSyncService {
                   updatedAt != null ? Value(updatedAt) : const Value.absent(),
               lastLogin:
                   lastLogin != null ? Value(lastLogin) : const Value.absent(),
+              staffPin: _staffField(user, 'staffPin'),
+              staffBadge: _staffField(user, 'staffBadge'),
             ),
           );
     }
+  }
+
+  /// A staff PIN or badge (docs/STAFF_ID_CONTRACT.md): absent from the
+  /// payload keeps the local value (an older backend), an explicit null or
+  /// blank clears it (revoked). Stored normalized so the till compares
+  /// what a reader types with plain equality.
+  Value<String?> _staffField(Map<String, dynamic> row, String key) {
+    if (!row.containsKey(key)) return const Value.absent();
+    final v = normalizeStaffSecret(row[key]?.toString() ?? '');
+    return Value(v.isEmpty ? null : v);
   }
 
   /// Parse a date that may arrive as an ISO-8601 string, epoch millis, or null.
@@ -1219,6 +1235,12 @@ class DataSyncService {
           username: Value(waiter['username']),
           passwordHash: Value(waiter['passwordHash']),
           isActive: const Value(true),
+          // staffPin, never the waiter-app `pin` above: two separate values.
+          staffPin: _staffField(waiter, 'staffPin'),
+          staffBadge: _staffField(waiter, 'staffBadge'),
+          userId: waiter.containsKey('userId')
+              ? Value((waiter['userId'] as num?)?.toInt())
+              : const Value.absent(),
         ),
       );
 
@@ -1279,6 +1301,12 @@ class DataSyncService {
         // the order. Resending is harmless and omitting it never unlinks.
         if (order.reservationCode != null)
           'reservationCode': order.reservationCode,
+        // Sales channel (docs/SALES_CHANNELS_CONTRACT.md §5). Always sent:
+        // 0 is how "back to house prices" reaches the server, and the pull
+        // keeps the field, so a channel set elsewhere is not cleared by it.
+        'salesChannelId': order.salesChannelId ?? 0,
+        if (order.salesChannelName != null)
+          'salesChannelName': order.salesChannelName,
       };
 
   /// Build products list for sync, merging order-level discount percentage
@@ -2500,6 +2528,19 @@ class DataSyncService {
     await _persistUsers(users);
   }
 
+  /// Pull + persist waiters only (SSE `staff_updated`). Same delete rule as
+  /// the full sync: a waiter missing from a non-empty pull is gone.
+  Future<void> syncWaitersOnly() async {
+    final waiters = await _apiService.fetchWaiters();
+    await _database.transaction(() async {
+      await _persistWaiters(waiters);
+      if (waiters.isNotEmpty) {
+        await _reconcileDeletes(
+            _database.waiters.actualTableName, _idsOf(waiters));
+      }
+    });
+  }
+
   /// Pull + persist areas and tables only. No snapshot/restore dance: the
   /// upsert leaves `orderId` and `tableState` untouched.
   Future<void> syncAreasOnly() async {
@@ -2752,6 +2793,129 @@ class DataSyncService {
     } catch (e) {
       _logger.error('Error syncing cash movements: $e');
       return 0;
+    }
+  }
+
+  // ── Expenses (docs/EXPENSES_CONTRACT.md) ─────────────────────────────────
+
+  ExpenseSync get expenseSync => ExpenseSync(
+        _database,
+        pushBulk: _apiService.pushExpensesBulk,
+        putOne: _apiService.putExpense,
+        isNetworkFailure: isNetworkFailure,
+      );
+
+  /// Push queued expenses; each item leaves the queue only once the server
+  /// acknowledges it. Never throws. Returns how many were acknowledged.
+  Future<int> syncExpensesBulk({int batchSize = 50}) async {
+    try {
+      final r = await expenseSync.run(batchSize: batchSize);
+      if (r.rejected > 0) {
+        _logger.warning('${r.rejected} expenses refused by the server');
+      }
+      return r.acknowledged;
+    } catch (e) {
+      _logger.error('Error syncing expenses: $e');
+      return 0;
+    }
+  }
+
+  /// Re-reads one expense after the back office changed it (SSE
+  /// `expense_updated`). Never throws.
+  Future<void> refreshExpense(String uuid) async {
+    try {
+      final server = await _apiService.fetchExpense(uuid);
+      if (server != null) await expenseSync.applyServerState(server);
+    } catch (e) {
+      _logger.warning('Expense $uuid refresh skipped: $e');
+    }
+  }
+
+  /// Replaces the cached expense categories with the server's, archived ones
+  /// included. Never throws: an old list still labels expenses fine.
+  Future<void> syncExpenseCategories() async {
+    try {
+      final rows = await _apiService.fetchExpenseCategories();
+      if (rows == null) return; // older server: keep what we have
+      await _database.transaction(() async {
+        await _database.delete(_database.expenseCategories).go();
+        for (final c in rows) {
+          final id = c['id'] is int ? c['id'] as int : int.tryParse('${c['id']}');
+          final name = c['name']?.toString().trim();
+          if (id == null || name == null || name.isEmpty) continue;
+          await _database.into(_database.expenseCategories).insertOnConflictUpdate(
+                ExpenseCategoriesCompanion.insert(
+                  id: Value(id),
+                  name: name,
+                  sortOrder: Value(c['sortOrder'] is int ? c['sortOrder'] as int : 0),
+                  active: Value(c['active'] != false),
+                ),
+              );
+        }
+      });
+    } catch (e) {
+      _logger.warning('Expense category sync skipped: $e');
+    }
+  }
+
+  /// Replaces the local sales channels with the server's full list
+  /// (docs/SALES_CHANNELS_CONTRACT.md §4): absent channels are deleted, each
+  /// channel's prices are replaced whole. A failed or refused pull keeps the
+  /// previous copy — never wipe the table on an error.
+  Future<void> syncSalesChannels() async {
+    try {
+      final rows = await _apiService.fetchSalesChannels();
+      if (rows == null) return; // older server: keep what we have
+      double? asDouble(Object? v) =>
+          v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+      int? asInt(Object? v) => v is int ? v : int.tryParse('${v ?? ''}');
+      await _database.transaction(() async {
+        await _database.delete(_database.salesChannelPrices).go();
+        await _database.delete(_database.salesChannels).go();
+        for (final c in rows) {
+          final id = asInt(c['id']);
+          final name = c['name']?.toString().trim();
+          if (id == null || name == null || name.isEmpty) continue;
+          final orderType = c['orderType']?.toString();
+          await _database.into(_database.salesChannels).insertOnConflictUpdate(
+                SalesChannelsCompanion.insert(
+                  id: Value(id),
+                  code: c['code']?.toString() ?? '',
+                  name: name,
+                  color: Value(c['color']?.toString()),
+                  orderType: Value(orderType == null || orderType.isEmpty
+                      ? null
+                      : orderType),
+                  adjustMode: Value(c['adjustMode']?.toString() ?? 'NONE'),
+                  adjustValue: Value(asDouble(c['adjustValue']) ?? 0),
+                  roundingStep: Value(asDouble(c['roundingStep'])),
+                  roundingMode:
+                      Value(c['roundingMode']?.toString() ?? 'NEAREST'),
+                  adjustModifiers: Value(c['adjustModifiers'] == true),
+                  sortOrder: Value(asInt(c['sortOrder']) ?? 0),
+                  isActive: Value(c['isActive'] != false),
+                ),
+              );
+          final prices = c['prices'];
+          if (prices is! List) continue;
+          for (final p in prices) {
+            if (p is! Map) continue;
+            final productId = asInt(p['productId']);
+            final price = asDouble(p['price']);
+            if (productId == null || price == null) continue;
+            await _database.into(_database.salesChannelPrices).insert(
+                  SalesChannelPricesCompanion.insert(
+                    channelId: id,
+                    productId: productId,
+                    variantId: Value(asInt(p['variantId'])),
+                    price: price,
+                  ),
+                );
+          }
+        }
+      });
+    } catch (e) {
+      _logger.warning('Sales channel sync skipped: $e');
     }
   }
 
@@ -3390,6 +3554,8 @@ class DataSyncService {
             _database.cashSessions.isSynced.equals(false));
     final customersCnt =
         countAll(filter: _database.customers.isSynced.equals(false));
+    final expensesCnt = countAll(
+        filter: _database.expenses.syncState.equals('PENDING'));
 
     final ordersN = (await (_database.selectOnly(_database.orders)
               ..addColumns([ordersCnt]))
@@ -3412,11 +3578,18 @@ class DataSyncService {
         .read(customersCnt) ??
         0;
 
+    final expensesN = (await (_database.selectOnly(_database.expenses)
+              ..addColumns([expensesCnt]))
+            .getSingle())
+        .read(expensesCnt) ??
+        0;
+
     return {
       'orders': ordersN,
       'tickets': ticketsN,
       'sessions': sessionsN,
       'customers': customersN,
+      'expenses': expensesN,
     };
   }
 
@@ -4613,6 +4786,14 @@ class DataSyncService {
               existing?.discountPercentage ??
               0.0),
       tip: Value((item['tip'] as num?)?.toDouble()),
+      // Sales channel snapshot. An older server that omits the fields must
+      // not wipe a channel this terminal priced the order on.
+      salesChannelId: Value(item.containsKey('salesChannelId')
+          ? (item['salesChannelId'] as num?)?.toInt()
+          : existing?.salesChannelId),
+      salesChannelName: Value(item.containsKey('salesChannelId')
+          ? item['salesChannelName'] as String?
+          : existing?.salesChannelName),
       // Delivery fee from PosOrderResponse, preserved across re-syncs the same
       // way externalOrderCode is: fall back to what we already hold instead of
       // nulling it, so an older server that doesn't return the field can't

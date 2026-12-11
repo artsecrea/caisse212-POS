@@ -1,5 +1,8 @@
 import 'dart:async';
 import '../widgets/order_reference_dialog.dart';
+import '../widgets/sales_channel_picker.dart';
+import '../widgets/staff_lock.dart';
+import '../widgets/expense_dialog.dart' show openExpenses;
 import 'package:caisse212/domain/models/order_models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +11,9 @@ import 'package:loggecrea/loggecrea.dart';
 import 'package:drift/drift.dart' hide Column;
 import '../../core/enums.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/staff_id_provider.dart';
+import '../../providers/sales_channel_provider.dart';
+import '../../services/sales_channel_pricing.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/order_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -154,6 +160,24 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
     _logger.info('Barcode scanned: $barcode (mode: ${scanMode.name})');
 
+    // "Identify to work": a staff badge tapped on the reader while the till is
+    // open hands it over (Toast-style swipe), instead of reading as a barcode.
+    if (ref.read(activeStaffLockProvider) != null) {
+      final who = await ref
+          .read(staffIdentityServiceProvider)
+          .identify(barcode, allowPin: false);
+      if (who != null) {
+        if (!mounted) return;
+        switchStaff(ref, who);
+        SnackBarHelper.showToast(
+            AppLocalizations.of(context)!
+                .translate('staff_now_working')
+                .replaceAll('{0}', who.name),
+            kind: ToastKind.success);
+        return;
+      }
+    }
+
     if (scanMode == BarcodeScanMode.orders) {
       await _handleOrderBarcode(barcode);
     } else if (scanMode == BarcodeScanMode.products) {
@@ -267,17 +291,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         // Adding to a SAVED order requires the add-item permission.
         if (!mounted) return;
         if (!ensureCanAddItemToOrder(context, ref)) return;
-        ref.read(orderProvider.notifier).addItem(
-          OrderItem(
-            productId: product.id,
-            productName: product.name,
-            finalPrice: product.finalPrice,
-            quantity: 1,
-            tva: product.tvaAmount,
-            discount: product.discountAmount,
-            imageUrl: product.imageUrl,
-          ),
-        );
+        ref.read(orderProvider.notifier).addItem(productLineOnChannel(
+            product, ref.read(currentSalesChannelProvider)));
 
       } else {
         _logger.warning('Barcode lookup: no active product found for barcode "$barcode"');
@@ -367,17 +382,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   /// Add a freshly created product to the open ticket.
   void _addProductToOrder(Product product) {
-    ref.read(orderProvider.notifier).addItem(
-          OrderItem(
-            productId: product.id,
-            productName: product.name,
-            finalPrice: product.finalPrice,
-            quantity: 1,
-            tva: product.tvaAmount,
-            discount: product.discountAmount,
-            imageUrl: product.imageUrl,
-          ),
-        );
+    ref.read(orderProvider.notifier).addItem(productLineOnChannel(
+        product, ref.read(currentSalesChannelProvider)));
   }
 
   Future<void> _handleWeightedBarcode(WeightedItem result) async {
@@ -867,7 +873,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     );
 
 
-    return Focus(
+    // "Identify to work" mode: idle lock + lock screen (inert when off).
+    return StaffLockHost(
+      child: Focus(
       focusNode: _focusNode,
       onKeyEvent: (node, event) {
         // Belt and braces with the focus guard above: even if this node somehow
@@ -876,7 +884,17 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         final route = ModalRoute.of(context);
         if (route != null && !route.isCurrent) return KeyEventResult.ignored;
         final barcodeService = ref.read(barcodeScannerServiceProvider);
-        return barcodeService.handleKeyEvent(event);
+        // A text field on this screen has the cursor (product search, order
+        // note…): its keys must reach it, and the service only picks scans
+        // out of them.
+        final primary = FocusManager.instance.primaryFocus;
+        final field = primary == null || primary == _focusNode
+            ? null
+            : primary.context
+                ?.findAncestorStateOfType<EditableTextState>()
+                ?.widget
+                .controller;
+        return barcodeService.handleKeyEvent(event, field: field);
       },
       child: Scaffold(
         body: Stack(
@@ -932,6 +950,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         ],
       ),
       ),
+      ),
     );
   }
 
@@ -971,7 +990,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   }
 
   /// Dialog chooser for the order type — three big, touch-friendly buttons.
-  /// Picking Delivery also prompts for the delivery address.
+  /// Picking Delivery also offers the sales channels, then the delivery
+  /// address.
   Future<void> _showOrderTypeChooser(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
     final selected = await showDialog<String>(
@@ -1028,9 +1048,14 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         ),
       ),
     );
-    if (selected == null) return;
+    if (selected == null || !context.mounted) return;
+    // A channel the new type does not offer comes off first (house prices).
+    if (!await confirmChannelForOrderType(context, ref, selected)) return;
     ref.read(orderProvider.notifier).setOrderType(selected);
     if (selected == 'DELIVERY' && context.mounted) {
+      // Glovo, Jumia…: skipped when the back office has none for delivery.
+      await showSalesChannelPicker(context, ref);
+      if (!context.mounted) return;
       await _showDeliveryAddressDialog(context);
     } else if (selected == 'TAKE_AWAY' && context.mounted) {
       await showOrderReferenceDialog(context, ref);
@@ -1391,7 +1416,12 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           if (shouldShow) {
             button = _buildActionButton(
               icon: _orderTypeIcon(currentOrder.type),
-              label: _orderTypeLabel(currentOrder.type, l10n),
+              // "Delivery · Glovo": the channel decides the prices on the
+              // whole ticket, so it stays in sight.
+              label: currentOrder.salesChannelName == null
+                  ? _orderTypeLabel(currentOrder.type, l10n)
+                  : '${_orderTypeLabel(currentOrder.type, l10n)} · '
+                      '${currentOrder.salesChannelName}',
               color: isTableSelected
                   ? Theme.of(context).colorScheme.onSurfaceVariant // Disabled look when table is selected
                   : _orderTypeColor(currentOrder.type),
@@ -1664,8 +1694,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         //   break;
 
         case 'discount':
+          // In "identify to work" mode the button stays: tapping it offers
+          // to switch to someone who may give a discount.
           shouldShow = settings.showDiscountButton &&
-                       permissionService.hasPermission(Permissions.manualDiscount);
+                       (permissionService.hasPermission(Permissions.manualDiscount) ||
+                        ref.watch(activeStaffLockProvider) != null);
           if (shouldShow) {
             button = _buildActionButton(
               icon: Icons.percent,
@@ -1676,6 +1709,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
               onPressed: currentOrder.hasPaidItems
                   ? null
                   : () async {
+                      if (!await requestPermissionOrSwitch(
+                          context, ref, Permissions.manualDiscount)) {
+                        return;
+                      }
+                      if (!context.mounted) return;
                       final result = await showDialog<Map<String, dynamic>>(
                         context: context,
                         builder: (context) => ManualDiscountDialog(
@@ -1945,6 +1983,20 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           }
           break;
 
+        case 'expense':
+          // Cash out of the drawer to pay for something, with its slip.
+          shouldShow = settings.showExpenseButton &&
+              permissionService.hasPermission(Permissions.expenseCreate);
+          if (shouldShow) {
+            button = _buildActionButton(
+              icon: Icons.outbound_outlined,
+              label: l10n.translate('expense_button_short'),
+              color: Colors.deepPurple,
+              onPressed: () => openExpenses(context: context, ref: ref),
+            );
+          }
+          break;
+
         case 'dailySummary':
           shouldShow = settings.showDailySummaryButton &&
               permissionService.hasPermission(Permissions.reportsView);
@@ -2137,6 +2189,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                       // which left the cart on screen for the duration of the
                       // order slip plus every KDS station ticket.
                       ref.read(orderProvider.notifier).clearOrder();
+                      lockTillAfterOrder(ref);
 
                       // Prints are detached and self-serialising: PrintingService
                       // queues them behind anything a waiter is already printing.
@@ -2408,6 +2461,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             customerPhone: reloadedOrder.customerPhone,
             deliveryAddress: reloadedOrder.deliveryAddress,
             reference: reloadedOrder.reference,
+            salesChannelName: reloadedOrder.salesChannelName,
             tableName: reloadedOrder.tableName,
             numberOfPersons: reloadedOrder.numberOfPersons,
           );
@@ -2439,6 +2493,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       // Money is recorded and the table is released — the till is free.
       if (context.mounted) {
         ref.read(orderProvider.notifier).clearOrder();
+        lockTillAfterOrder(ref);
       }
 
       if (completed) {
@@ -2733,6 +2788,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         if (settled) {
           ref.read(exchangeDraftProvider.notifier).state = null;
           ref.read(orderProvider.notifier).clearOrder();
+          lockTillAfterOrder(ref);
         } else {
           final updatedOrder = await orderRepo.getOrderById(orderId);
           if (updatedOrder != null) {
@@ -2758,6 +2814,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           // Payment completed - order already marked COMPLETED and synced by PaymentScreen
           // Clear order
           ref.read(orderProvider.notifier).clearOrder();
+          lockTillAfterOrder(ref);
         } else if ((result == false || forceSplitOpen) && context.mounted) {
           // "Divide now, collect later": the order is saved, its table is
           // linked and its division is remembered, so the till should be free
@@ -2771,6 +2828,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           // — a cashier who reached it through plain Pay and then chose to
           // save the division rather than collect wants the till freed too.
           ref.read(orderProvider.notifier).clearOrder();
+          lockTillAfterOrder(ref);
         } else if (context.mounted) {
           // Backed out of a normal payment: keep the order in the panel, the
           // cashier is still working on it.

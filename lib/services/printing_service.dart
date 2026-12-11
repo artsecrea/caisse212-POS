@@ -2337,6 +2337,8 @@ class PrintingService {
 
     /// Take-away / delivery reference typed by the cashier.
     String? reference,
+    /// Sales channel name snapshot ("Glovo"), printed beside the type.
+    String? salesChannelName,
     String? tableName,
     int? numberOfPersons,
 
@@ -2374,6 +2376,7 @@ class PrintingService {
         customerPhone: customerPhone,
         deliveryAddress: orderType == 'DELIVERY' ? deliveryAddress : null,
         reference: reference,
+        salesChannelName: salesChannelName,
         tableName: tableName,
         numberOfPersons: numberOfPersons,
         orderType: orderType,
@@ -3385,6 +3388,137 @@ class PrintingService {
     }
   });
 
+  /// Expense slip (docs/EXPENSES_CONTRACT.md): what left the drawer and why,
+  /// with a line for whoever took the cash to sign. [kind] is `created`,
+  /// `modified` (shows [previousAmount]) or `canceled` (shows the reason).
+  /// [openDrawer] kicks the drawer in the same job — cash goes out on a new
+  /// expense and back in on a cancel.
+  Future<bool> printExpenseSlip({
+    required Expense expense,
+    required String kind,
+    double? previousAmount,
+    String? cashierName,
+    String? currency,
+    bool openDrawer = false,
+  }) => _enqueue(() async {
+    final printerReady = await _ensurePrinterConnected(PrinterPurpose.receipt);
+    if (!printerReady) {
+      debugPrint('printExpenseSlip: receipt printer not ready');
+      return false;
+    }
+    _isPrintingInProgress = true;
+    _printingStatusController.add(_translate('printing', fallback: 'Printing...'));
+    try {
+      final currencySymbol = _getCurrency(currency);
+      String money(double v) =>
+          CurrencyFormatter.formatWithCurrency(v, currencySymbol);
+      final profile = await CapabilityProfile.load();
+      final generator = _newGenerator(profile);
+      List<int> bytes = [];
+
+      // Free text (the note, a category, the reason) may be Arabic, which the
+      // printer's code page cannot draw.
+      Future<List<int>> freeText(String text, {bool bold = false}) async {
+        if (_containsArabic(text)) {
+          return _arabicImageLine(generator, text,
+              align: PosAlign.left, bold: bold);
+        }
+        return generator.text(_safe(text), styles: PosStyles(bold: bold));
+      }
+
+      bytes += generator.setGlobalCodeTable(_getCodeTableForLanguage());
+      bytes += _printLogoHeader(generator);
+
+      final title = switch (kind) {
+        'canceled' => _text('expense_slip_canceled', fallback: 'EXPENSE CANCELED'),
+        'modified' => _text('expense_slip_modified', fallback: 'EXPENSE MODIFIED'),
+        _ => _text('expense_slip_title', fallback: 'EXPENSE'),
+      };
+      bytes += generator.text(
+        title,
+        styles: PosStyles(
+          align: PosAlign.center,
+          bold: true,
+          height: PosTextSize.size2,
+          width: PosTextSize.size2,
+        ),
+      );
+      bytes += _sepMinor(generator);
+      bytes += generator.text(
+        '${_text('date', fallback: 'Date')}: ${_formatDateTime(kind == 'created' ? expense.createdAt : DateTime.now())}',
+      );
+      if (kind != 'created') {
+        bytes += generator.text(
+          '${_text('expense_entered_at', fallback: 'Entered')}: ${_formatDateTime(expense.createdAt)}',
+        );
+      }
+      if (cashierName != null && cashierName.trim().isNotEmpty) {
+        bytes += await freeText('${_translate('cashier')}: $cashierName');
+      }
+      bytes += await freeText(
+          '${_text('category', fallback: 'Category')}: ${expense.categoryName ?? _text('expense_uncategorized', fallback: 'Uncategorized')}');
+      bytes += _sepMinor(generator);
+      bytes += await freeText(expense.note);
+      bytes += _sepMinor(generator);
+
+      if (kind == 'modified' && previousAmount != null) {
+        bytes += generator.row([
+          PosColumn(
+              text: _text('expense_previous_amount', fallback: 'Before'),
+              width: 6),
+          PosColumn(
+              text: money(previousAmount),
+              width: 6,
+              styles: const PosStyles(align: PosAlign.right)),
+        ]);
+      }
+      bytes += generator.row([
+        PosColumn(
+          text: _text('amount', fallback: 'Amount'),
+          width: 6,
+          styles: PosStyles(
+              bold: true, height: PosTextSize.size2, width: PosTextSize.size2),
+        ),
+        PosColumn(
+          text: money(expense.amount),
+          width: 6,
+          styles: PosStyles(
+            align: PosAlign.right,
+            bold: true,
+            height: PosTextSize.size2,
+            width: PosTextSize.size2,
+          ),
+        ),
+      ]);
+      if (kind == 'canceled' && (expense.cancelReason ?? '').isNotEmpty) {
+        bytes += _sepMinor(generator);
+        bytes += await freeText(
+            '${_text('reason', fallback: 'Reason')}: ${expense.cancelReason}');
+      }
+      if (kind != 'canceled') {
+        bytes += generator.emptyLines(2);
+        bytes += generator.text(
+            '${_text('expense_signature', fallback: 'Received by (signature)')}:');
+        bytes += generator.emptyLines(2);
+        bytes += generator.text('______________________________');
+      }
+
+      bytes += generator.emptyLines(2);
+      bytes += generator.cut();
+      if (openDrawer) bytes += generator.drawer();
+
+      final ok = await _dispatchBytes(PrinterPurpose.receipt, bytes);
+      _isPrintingInProgress = false;
+      _printingStatusController.add(null);
+      return ok;
+    } catch (e, st) {
+      debugPrint('printExpenseSlip failed: $e\n$st');
+      _isPrintingInProgress = false;
+      _printingStatusController.add(null);
+      return false;
+    }
+  });
+
   /// Print a comprehensive **summary** for a waiter (vs. the slim
   /// "settlement" slip emitted by [printWaiterSettlementSlip]). Same
   /// printer slot and dispatch path; richer body:
@@ -3822,7 +3956,8 @@ class PrintingService {
                     ),
                   ),
         'orderType': () => generator.text(
-              '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(order.type)}',
+              '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(order.type)}'
+              '${_channelSuffix(order.salesChannelName)}',
               styles: PosStyles(
                 align: PosAlign.left,
                 height: _resolveFieldHeight('order', 'orderType'),
@@ -5252,7 +5387,8 @@ class PrintingService {
                 ),
               ),
         'orderType': () => generator.text(
-              '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(order.type, uppercase: true)}',
+              '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(order.type, uppercase: true)}'
+              '${_channelSuffix(order.salesChannelName, uppercase: true)}',
               styles: PosStyles(
                 align: PosAlign.left,
                 height: _resolveFieldHeight('kds', 'orderType'),
@@ -5679,6 +5815,8 @@ class PrintingService {
 
     /// Take-away / delivery reference typed by the cashier.
     String? reference,
+    /// Sales channel name snapshot ("Glovo"), printed beside the type.
+    String? salesChannelName,
     // Order-context fields rendered in the metadata section under the
     // ticket #. Match the same layout as printOrderReceipt so the two
     // documents look like they belong to the same family.
@@ -5727,6 +5865,7 @@ class PrintingService {
         customerPhone: customerPhone,
         deliveryAddress: deliveryAddress,
         reference: reference,
+        salesChannelName: salesChannelName,
         tableName: tableName,
         numberOfPersons: numberOfPersons,
         orderType: orderType,
@@ -5821,6 +5960,8 @@ class PrintingService {
 
     /// Take-away / delivery reference typed by the cashier.
     String? reference,
+    /// Sales channel name snapshot ("Glovo"), printed beside the type.
+    String? salesChannelName,
     // Order-context fields rendered in the metadata section under the
     // ticket #. Match the same layout as printOrderReceipt so the two
     // documents look like they belong to the same family.
@@ -6009,7 +6150,8 @@ class PrintingService {
         'orderType': () => (orderType == null || orderType.isEmpty)
             ? const <int>[]
             : generator.text(
-                '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(orderType)}',
+                '${_text('type', fallback: 'Type')}: ${_getOrderTypeText(orderType)}'
+                '${_channelSuffix(salesChannelName)}',
                 styles: PosStyles(
                   align: PosAlign.left,
                   height: _resolveFieldHeight(tkt, 'orderType'),
@@ -6447,6 +6589,15 @@ class PrintingService {
   /// order told the kitchen and the customer the wrong thing — "À emporter"
   /// in French, "Take Away" in English. An unknown or null type still reads
   /// as take away, which is what the POS defaults an order to.
+  /// " · Glovo" after the order type when the ticket is on a sales channel
+  /// (docs/SALES_CHANNELS_CONTRACT.md §3), so the counter and the kitchen
+  /// see whose bag it is.
+  String _channelSuffix(String? name, {bool uppercase = false}) {
+    final n = name?.trim() ?? '';
+    if (n.isEmpty) return '';
+    return ' · ${_safe(uppercase ? n.toUpperCase() : n)}';
+  }
+
   String _getOrderTypeText(String? type, {bool uppercase = false}) {
     switch (type) {
       case 'DINE_IN':
@@ -6935,6 +7086,9 @@ class PrintingService {
       if (c.cashRefunds > 0.005) {
         bytes += kv(_translate('refunds_cash_out'), '-${cash(c.cashRefunds)}');
       }
+      if (c.cashExpenses > 0.005) {
+        bytes += kv(_translate('expenses'), '-${cash(c.cashExpenses)}');
+      }
       // Why the drawer exceeds the ticket rows. Only when there were any: on
       // a shift with no deliveries this is a line of noise.
       if (c.cashDeliveryFees > 0.005) {
@@ -6947,6 +7101,29 @@ class PrintingService {
           c.countedCash == null ? '--' : cash(c.countedCash!));
       bytes += kv(_translate('cash_variance'),
           c.variance == null ? '--' : cash(c.variance!));
+    }
+
+    // ── DEPENSES ───────────────────────────────────────────────────
+    // Only when there were any: a shop that never records one would print
+    // an empty band on every Z.
+    final ex = s.expenses;
+    if (!ex.isEmpty && shows(ZReportSection.expenses)) {
+      bytes += section(++sec, _translate('expenses'));
+      for (final row in ex.byCategory) {
+        bytes += kv(
+          '${_safe(row.name ?? _translate('expense_uncategorized'))} (${row.count})',
+          cash(row.amount),
+        );
+      }
+      bytes += thinRule();
+      bytes += kv('${_translate('total')} (${ex.count})', cash(ex.total),
+          bold: true);
+      if (ex.canceledCount > 0) {
+        bytes += kv(
+          '${_translate('expenses_canceled')} (${ex.canceledCount})',
+          cash(ex.canceledTotal),
+        );
+      }
     }
 
     // ── INDICATEURS ────────────────────────────────────────────────
@@ -7078,6 +7255,102 @@ class PrintingService {
         bytes += kv(_translate('multi_tag_orders'), '${t.multiTagOrderCount}');
         bytes += generator.text(_translate('tag_overlap_note'));
       }
+    }
+
+      // ── PAR CANAL DE VENTE ─────────────────────────────────────────
+    if (shows(ZReportSection.byChannel) && !s.byChannel.isEmpty) {
+      final c = s.byChannel;
+      bytes += section(++sec, _translate('summary_by_channel'));
+      bytes += triple(
+        _translate('sales_channel'),
+        _translate('orders_count'),
+        _translate('revenue_ttc'),
+        underline: true,
+      );
+      for (final row in c.rows) {
+        bytes += triple(
+          row.name,
+          '${row.orderCount}',
+          cash(row.amount),
+          of: row.orderCount + row.amount.abs(),
+        );
+      }
+      bytes += thinRule();
+      bytes += triple(
+        _translate('sales_channel_total'),
+        '${c.rows.fold<int>(0, (n, r) => n + r.orderCount)}',
+        cash(c.channelAmount),
+        bold: true,
+      );
+      bytes += triple(
+        _translate('sales_channel_direct'),
+        '${c.directOrderCount}',
+        cash(c.directAmount),
+      );
+    }
+
+      // ── PAR ORIGINE ────────────────────────────────────────────────
+    if (shows(ZReportSection.bySource) && !s.bySource.isEmpty) {
+      final o = s.bySource;
+      bytes += section(++sec, _translate('summary_by_source'));
+      bytes += triple(
+        _translate('report_source_col'),
+        _translate('orders_count'),
+        _translate('revenue_ttc'),
+        underline: true,
+      );
+      for (final row in o.rows) {
+        bytes += triple(
+          _translate(switch (row.key) {
+            'POS' => 'source_pos',
+            'WAITER' => 'source_waiter',
+            'KIOSK' => 'source_kiosk',
+            _ => 'source_external',
+          }),
+          '${row.orderCount}',
+          cash(row.amount),
+          of: row.orderCount + row.amount.abs(),
+        );
+      }
+      bytes += thinRule();
+      bytes += triple(
+        _translate('total'),
+        '${o.orderCount}',
+        cash(o.amount),
+        bold: true,
+      );
+    }
+
+      // ── PAR SERVEUR ────────────────────────────────────────────────
+    if (shows(ZReportSection.byWaiter) && !s.byWaiter.isEmpty) {
+      final w = s.byWaiter;
+      bytes += section(++sec, _translate('summary_by_waiter'));
+      bytes += triple(
+        _translate('waiter'),
+        _translate('orders_count'),
+        _translate('revenue_ttc'),
+        underline: true,
+      );
+      for (final row in w.rows) {
+        bytes += triple(
+          row.name,
+          '${row.orderCount}',
+          cash(row.amount),
+          of: row.orderCount + row.amount.abs(),
+        );
+      }
+      bytes += thinRule();
+      bytes += triple(
+        _translate('report_waiters_total'),
+        '${w.waiterOrderCount}',
+        cash(w.waiterAmount),
+        bold: true,
+      );
+      bytes += triple(
+        _translate('report_no_waiter'),
+        '${w.noWaiterOrderCount}',
+        cash(w.noWaiterAmount),
+      );
     }
 
       // ── STATUTS EN COURS ───────────────────────────────────────────

@@ -4,6 +4,8 @@ import '../data/database/app_database.dart';
 import '../domain/models/line_payment.dart' show settlementState;
 import '../domain/models/order_tag_codec.dart' show parseTagIds;
 import '../domain/models/table_occupancy.dart' show isOrderSettled;
+import 'expense_service.dart' show ExpenseSummary;
+import 'kds_feed_scope.dart' show normalizeOrderSource;
 import 'refund_service.dart' show RefundBreakdown, refundCashPaidBack;
 
 /// The banded cash report — the nine sections of a French-style X / Z.
@@ -32,9 +34,17 @@ class CashReportSections {
     this.removedItems = const RemovedItemsSummary(),
     this.refunds = RefundBreakdown.empty,
     this.byTag = const TagSummary(),
+    this.byChannel = const ChannelSummary(),
+    this.bySource = const SourceSummary(),
+    this.byWaiter = const WaiterSummary(),
+    this.expenses = ExpenseSummary.empty,
   });
 
   final GeneralSummary general;
+
+  /// Expenses paid out of the drawer in the period: the total sits in [cash]
+  /// (it moves the expected figure), the split prints in its own band.
+  final ExpenseSummary expenses;
 
   /// Refunds paid out in the period — booked here whatever Z the sale was in.
   final RefundBreakdown refunds;
@@ -63,6 +73,15 @@ class CashReportSections {
 
   /// Sales split by back-office order tag. Opt-in band.
   final TagSummary byTag;
+
+  /// Sales split by sales channel, direct sales last.
+  final ChannelSummary byChannel;
+
+  /// Sales split by where the orders came from (till, waiter, kiosk…).
+  final SourceSummary bySource;
+
+  /// Sales split by the waiter on each order.
+  final WaiterSummary byWaiter;
 
   double get vatTotalHt =>
       vatBands.fold(0.0, (sum, b) => sum + b.baseHt);
@@ -162,6 +181,217 @@ class TagSummary {
   /// Tagged orders carrying two or more tags — the ones counted more than
   /// once in [rows].
   final int multiTagOrderCount;
+}
+
+/// One sales channel's orders in the period.
+class ChannelRow {
+  const ChannelRow({
+    required this.channelId,
+    required this.name,
+    required this.orderCount,
+    required this.amount,
+  });
+
+  /// Null when only the name snapshot is known.
+  final int? channelId;
+
+  /// The name at sale time — what the order and its receipt carry.
+  final String name;
+  final int orderCount;
+  final double amount;
+}
+
+/// Sales by sales channel (docs/SALES_CHANNELS_CONTRACT.md). One channel per
+/// order, so [rows] plus the direct pair add up to the report's sales. Same
+/// money basis as the tag band: line nets, delivery fees out.
+class ChannelSummary {
+  const ChannelSummary({
+    this.rows = const [],
+    this.directOrderCount = 0,
+    this.directAmount = 0,
+  });
+
+  /// Biggest first.
+  final List<ChannelRow> rows;
+  final int directOrderCount;
+  final double directAmount;
+
+  /// Nothing sold on a channel: the band has nothing to say.
+  bool get isEmpty => rows.isEmpty;
+
+  double get channelAmount => rows.fold(0.0, (sum, r) => sum + r.amount);
+
+  /// For the session details stored with the shift.
+  Map<String, dynamic> toJson() => {
+        'channels': [
+          for (final r in rows)
+            {
+              'channelId': r.channelId,
+              'name': r.name,
+              'orders': r.orderCount,
+              'amount': double.parse(r.amount.toStringAsFixed(2)),
+            },
+        ],
+        'directOrders': directOrderCount,
+        'directAmount': double.parse(directAmount.toStringAsFixed(2)),
+      };
+
+  /// Rolls [netByOrder] up by the channel snapshot on each order.
+  static ChannelSummary of(
+      Map<int, Order> orderById, Map<int, double> netByOrder) {
+    final acc = <String, _ChannelAcc>{};
+    var directCount = 0;
+    var directAmount = 0.0;
+    netByOrder.forEach((orderId, net) {
+      final order = orderById[orderId];
+      final name = order?.salesChannelName?.trim() ?? '';
+      if (order == null || (order.salesChannelId == null && name.isEmpty)) {
+        directCount++;
+        directAmount += net;
+        return;
+      }
+      // Keyed by id when there is one: a channel renamed mid-shift is still
+      // one channel. The first name seen is the one printed.
+      final key = order.salesChannelId?.toString() ?? 'name:$name';
+      final a = acc.putIfAbsent(
+          key,
+          () => _ChannelAcc(order.salesChannelId,
+              name.isEmpty ? '#${order.salesChannelId}' : name));
+      a.count++;
+      a.amount += net;
+    });
+    final rows = [
+      for (final a in acc.values)
+        ChannelRow(
+          channelId: a.id,
+          name: a.name,
+          orderCount: a.count,
+          amount: a.amount,
+        ),
+    ]..sort((a, b) => b.amount.compareTo(a.amount));
+    return ChannelSummary(
+      rows: rows,
+      directOrderCount: directCount,
+      directAmount: directAmount,
+    );
+  }
+}
+
+class _ChannelAcc {
+  _ChannelAcc(this.id, this.name);
+  final int? id;
+  final String name;
+  int count = 0;
+  double amount = 0;
+}
+
+/// One group of orders in a "by source" or "by waiter" band.
+class OrderGroupRow {
+  const OrderGroupRow({
+    required this.key,
+    required this.name,
+    required this.orderCount,
+    required this.amount,
+  });
+
+  /// The source (`POS`, `WAITER`, `KIOSK`, `EXTERNAL`) or the waiter id.
+  final String key;
+  final String name;
+  final int orderCount;
+  final double amount;
+}
+
+/// Sales by where the order came from: the till (`POS`), a waiter (the
+/// waiter app, or a waiter who identified at the till), a kiosk, an outside
+/// platform. One source per order, so the rows add up to the report's
+/// sales. Same money basis as the channel band.
+class SourceSummary {
+  const SourceSummary({this.rows = const []});
+
+  /// In [kReportSources] order, only the sources that sold.
+  final List<OrderGroupRow> rows;
+
+  /// Everything came from the till itself: the band has nothing to say.
+  bool get isEmpty => rows.every((r) => r.key == 'POS');
+
+  int get orderCount => rows.fold(0, (n, r) => n + r.orderCount);
+  double get amount => rows.fold(0.0, (sum, r) => sum + r.amount);
+
+  static SourceSummary of(
+      Map<int, Order> orderById, Map<int, double> netByOrder) {
+    final count = <String, int>{};
+    final amount = <String, double>{};
+    netByOrder.forEach((orderId, net) {
+      final s = normalizeOrderSource(orderById[orderId]?.source);
+      count[s] = (count[s] ?? 0) + 1;
+      amount[s] = (amount[s] ?? 0) + net;
+    });
+    return SourceSummary(rows: [
+      for (final s in kReportSources)
+        if (count.containsKey(s))
+          OrderGroupRow(
+              key: s, name: s, orderCount: count[s]!, amount: amount[s]!),
+    ]);
+  }
+}
+
+/// The source rows' order on the paper — the printer owns the labels.
+const List<String> kReportSources = ['POS', 'WAITER', 'KIOSK', 'EXTERNAL'];
+
+/// Sales by the waiter on each order (`orders.waiter_id`), whoever raised
+/// it: the waiter app, a waiter who identified at the till, or a cashier who
+/// picked a waiter. Orders with no waiter add up on their own line.
+class WaiterSummary {
+  const WaiterSummary({
+    this.rows = const [],
+    this.noWaiterOrderCount = 0,
+    this.noWaiterAmount = 0,
+  });
+
+  /// Biggest first.
+  final List<OrderGroupRow> rows;
+  final int noWaiterOrderCount;
+  final double noWaiterAmount;
+
+  /// No order of the period had a waiter.
+  bool get isEmpty => rows.isEmpty;
+
+  int get waiterOrderCount => rows.fold(0, (n, r) => n + r.orderCount);
+  double get waiterAmount => rows.fold(0.0, (sum, r) => sum + r.amount);
+
+  /// [nameById] holds the waiters still on the till; a waiter since deleted
+  /// prints as `#id`.
+  static WaiterSummary of(Map<int, Order> orderById,
+      Map<int, double> netByOrder, Map<int, String> nameById) {
+    final count = <int, int>{};
+    final amount = <int, double>{};
+    var noneCount = 0;
+    var noneAmount = 0.0;
+    netByOrder.forEach((orderId, net) {
+      final w = orderById[orderId]?.waiterId;
+      if (w == null) {
+        noneCount++;
+        noneAmount += net;
+        return;
+      }
+      count[w] = (count[w] ?? 0) + 1;
+      amount[w] = (amount[w] ?? 0) + net;
+    });
+    final rows = [
+      for (final w in count.keys)
+        OrderGroupRow(
+          key: '$w',
+          name: nameById[w] ?? '#$w',
+          orderCount: count[w]!,
+          amount: amount[w]!,
+        ),
+    ]..sort((a, b) => b.amount.compareTo(a.amount));
+    return WaiterSummary(
+      rows: rows,
+      noWaiterOrderCount: noneCount,
+      noWaiterAmount: noneAmount,
+    );
+  }
 }
 
 /// §1 RESUME GENERAL.
@@ -276,6 +506,7 @@ class CashMovements {
     this.cashIn = 0,
     this.cashOut = 0,
     this.cashRefunds = 0,
+    this.cashExpenses = 0,
     this.countedCash,
   });
 
@@ -302,12 +533,15 @@ class CashMovements {
   /// them (SessionSummary.expectedCashAtEnd).
   final double cashRefunds;
 
+  /// Active expenses — cash taken out to pay for something.
+  final double cashExpenses;
+
   /// What the cashier counted. Null while the shift is open (an X), which is
   /// why the variance is null too rather than a misleading zero.
   final double? countedCash;
 
   double get expectedCash =>
-      openingFloat + cashSales + cashIn - cashOut - cashRefunds;
+      openingFloat + cashSales + cashIn - cashOut - cashRefunds - cashExpenses;
 
   double? get variance =>
       countedCash == null ? null : countedCash! - expectedCash;
@@ -441,6 +675,8 @@ class CashReportBuilder {
     final sessions = await (_db.select(_db.cashSessions)
           ..where((s) => s.id.isIn(sessionIds)))
         .get();
+
+    final expenses = await ExpenseSummary.forSessions(_db, sessionIds);
 
     // Catalogue lookups, one query each.
     final productIds = lines.map((l) => l.productId).toSet();
@@ -638,6 +874,7 @@ class CashReportBuilder {
       cashIn: cashIn,
       cashOut: cashOut,
       cashRefunds: refunds.fold(0.0, (sum, r) => sum + refundCashPaidBack(r)),
+      cashExpenses: expenses.total,
       countedCash: counted,
     );
 
@@ -694,7 +931,22 @@ class CashReportBuilder {
       removedItems: removedItems,
       refunds: await _refundBreakdown(refunds),
       byTag: await _tagSummary(orderById, netByOrder),
+      byChannel: ChannelSummary.of(orderById, netByOrder),
+      bySource: SourceSummary.of(orderById, netByOrder),
+      byWaiter: WaiterSummary.of(
+          orderById, netByOrder, await _waiterNames(orderById.values)),
+      expenses: expenses,
     );
+  }
+
+  Future<Map<int, String>> _waiterNames(Iterable<Order> orders) async {
+    final ids = {for (final o in orders) if (o.waiterId != null) o.waiterId!};
+    if (ids.isEmpty) return const {};
+    final rows = await (_db.select(_db.waiters)..where((w) => w.id.isIn(ids)))
+        .get();
+    return {
+      for (final w in rows) w.id: '${w.firstName} ${w.lastName ?? ''}'.trim(),
+    };
   }
 
   Future<TagSummary> _tagSummary(
@@ -812,6 +1064,7 @@ class CashReportBuilder {
         .get();
     // A period can have no surviving orders and still have annulments.
     final removedItems = await _removedItems(sessionIds);
+    final expenses = await ExpenseSummary.forSessions(_db, sessionIds);
     final voided = await (_db.select(_db.tickets)
           ..where((t) => t.sessionId.isIn(sessionIds) & t.isCancelled))
         .get();
@@ -830,6 +1083,7 @@ class CashReportBuilder {
         cashOut: cashOut,
         cashRefunds:
             refundRows.fold(0.0, (sum, r) => sum + refundCashPaidBack(r)),
+        cashExpenses: expenses.total,
         countedCash: countedCash ??
             (sessions.every((s) => s.moneyAtEnd != null)
                 ? sessions.fold<double>(0.0, (sum, s) => sum + (s.moneyAtEnd ?? 0))
@@ -843,6 +1097,7 @@ class CashReportBuilder {
       topArticles: const [],
       live: await _liveStatuses(),
       removedItems: removedItems,
+      expenses: expenses,
     );
   }
 

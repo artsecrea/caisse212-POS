@@ -50,6 +50,8 @@ import 'tables/reservation_cache_table.dart';
 import 'tables/ticket_draft_split_table.dart';
 import 'tables/pending_notification_table.dart';
 import 'tables/order_number_counter_table.dart';
+import 'tables/expense_table.dart';
+import 'tables/sales_channel_table.dart';
 import '../../utils/pos_log.dart';
 
 part 'app_database.g.dart';
@@ -103,6 +105,10 @@ part 'app_database.g.dart';
   TicketDraftSplits,
   PendingNotifications,
   OrderNumberCounters,
+  Expenses,
+  ExpenseCategories,
+  SalesChannels,
+  SalesChannelPrices,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
@@ -131,10 +137,13 @@ class AppDatabase extends _$AppDatabase {
     'CREATE INDEX IF NOT EXISTS idx_orders_table_id ON orders(table_id);',
     'CREATE INDEX IF NOT EXISTS idx_orders_taken_by ON orders(taken_by);',
     'CREATE INDEX IF NOT EXISTS idx_cash_sessions_z_id ON cash_sessions(z_id);',
+    'CREATE INDEX IF NOT EXISTS idx_expenses_session_id ON expenses(session_id);',
+    'CREATE INDEX IF NOT EXISTS idx_expenses_sync_state ON expenses(sync_state);',
+    'CREATE INDEX IF NOT EXISTS idx_sales_channel_prices_channel ON sales_channel_prices(channel_id);',
   ];
 
   @override
-  int get schemaVersion => 67;
+  int get schemaVersion => 71;
 
   @override
   MigrationStrategy get migration {
@@ -648,317 +657,6 @@ class AppDatabase extends _$AppDatabase {
             } catch (e) {/* may already exist */}
           }
         }
-        if (from < 43) {
-          // Reserved value and resource type on the cached diary.
-          for (final col in const [
-            'value REAL NULL',
-            'plan_resource_type TEXT NULL',
-          ]) {
-            try {
-              await customStatement(
-                  'ALTER TABLE agenda_bookings ADD COLUMN $col;');
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 67) {
-          // Per-product kitchen preparation time (`preparingDuration` on
-          // GET /pos/products). Filled by the next product sync.
-          try {
-            await customStatement(
-                'ALTER TABLE products ADD COLUMN preparing_duration INTEGER NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 66) {
-          // Cancelled lines (backend v2 order push): every line gets a
-          // permanent lineUid on insert — older lines keep NULL, so their
-          // order stays on v1 — and a running cut total; lines cancelled whole
-          // are kept for the push in their own table.
-          for (final stmt in const [
-            'ALTER TABLE order_products ADD COLUMN line_uid TEXT NULL;',
-            'ALTER TABLE order_products ADD COLUMN canceled_quantity REAL NOT NULL DEFAULT 0.0;',
-            'ALTER TABLE order_products ADD COLUMN canceled_at TEXT NULL;',
-            'ALTER TABLE order_products ADD COLUMN canceled_by INTEGER NULL;',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-          try {
-            await m.createTable(cancelledOrderLines);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 65) {
-          // Split bill (backend V201): the ticket's `split` JSON as sent and
-          // pulled — mode, part/parts, groupId, the lines it paid.
-          try {
-            await customStatement(
-                'ALTER TABLE tickets ADD COLUMN split_details TEXT NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 64) {
-          // Booking moved from order lines to reservations (backend V198):
-          // the provider list and the line-based diary cache are retired, the
-          // reservation cache replaces them. plan_* columns on order_products
-          // stay on disk, unmapped.
-          for (final stmt in const [
-            'DROP TABLE IF EXISTS agenda_bookings;',
-            'DROP TABLE IF EXISTS providers;',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* already gone */}
-          }
-          try {
-            await m.createTable(cachedReservations);
-          } catch (e) {/* may already exist */}
-          try {
-            await m.createTable(agendaDaySnapshots);
-          } catch (e) {/* may already exist */}
-          for (final stmt in const [
-            'ALTER TABLE orders ADD COLUMN reservation_code TEXT NULL;',
-            'ALTER TABLE orders ADD COLUMN reservation_link_status TEXT NULL;',
-            'ALTER TABLE orders ADD COLUMN reservation_linked_order_code TEXT NULL;',
-            'ALTER TABLE resources ADD COLUMN color TEXT NULL;',
-            'ALTER TABLE resources ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 63) {
-          // Conditional modifier groups ("Menu" shows Boisson/Accompagnement).
-          try {
-            await customStatement('ALTER TABLE product_component_groups '
-                'ADD COLUMN visible_when_component_ids TEXT NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 62) {
-          // Take-away / delivery reference typed by the cashier.
-          try {
-            await customStatement(
-                'ALTER TABLE orders ADD COLUMN reference TEXT NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 61) {
-          // KDS timers: when each line reached the kitchen.
-          try {
-            await customStatement(
-                'ALTER TABLE order_products ADD COLUMN kitchen_at TEXT NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 60) {
-          // Order tags: the catalogue, and the tags on each order.
-          try {
-            await m.createTable(orderTags);
-          } catch (e) {/* may already exist */}
-          for (final stmt in const [
-            'ALTER TABLE orders ADD COLUMN tag_ids TEXT NULL;',
-            'ALTER TABLE orders ADD COLUMN tags_synced '
-                'INTEGER NOT NULL DEFAULT 1 CHECK (tags_synced IN (0, 1));',
-            'ALTER TABLE orders ADD COLUMN tags_sync_error TEXT NULL;',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 59) {
-          // Exchanges: refund credit spent on a new order.
-          for (final stmt in const [
-            'ALTER TABLE refunds ADD COLUMN exchange_amount '
-                'REAL NOT NULL DEFAULT 0.0;',
-            'ALTER TABLE refunds ADD COLUMN exchange_order_id INTEGER NULL;',
-            'ALTER TABLE refunds ADD COLUMN exchange_order_code TEXT NULL;',
-            'ALTER TABLE tickets ADD COLUMN exchange_refund_code TEXT NULL;',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 58) {
-          // Refund policy: product flag + refund audit fields.
-          for (final stmt in const [
-            'ALTER TABLE products ADD COLUMN refundable '
-                'INTEGER NOT NULL DEFAULT 1 CHECK (refundable IN (0, 1));',
-            'ALTER TABLE refunds ADD COLUMN reason_code TEXT NULL;',
-            'ALTER TABLE refunds ADD COLUMN approved_by INTEGER NULL;',
-            'ALTER TABLE refunds ADD COLUMN policy_flags TEXT NULL;',
-            'ALTER TABLE refunds ADD COLUMN earlier_sale '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (earlier_sale IN (0, 1));',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 57) {
-          // Counters behind the per-session order number, one per scope.
-          try {
-            await m.createTable(orderNumberCounters);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 56) {
-          // Per-session order number.
-          try {
-            await customStatement(
-                'ALTER TABLE orders ADD COLUMN session_order_no INTEGER NULL;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 55) {
-          // Notification outbox: kept until the server accepts each one.
-          try {
-            await m.createTable(pendingNotifications);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 54) {
-          // Z v3 audit flags: system-closed sessions and time-limit overrides.
-          for (final stmt in const [
-            'ALTER TABLE cash_sessions ADD COLUMN auto_closed '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (auto_closed IN (0, 1));',
-            'ALTER TABLE cash_sessions ADD COLUMN z_override '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (z_override IN (0, 1));',
-            'ALTER TABLE zs ADD COLUMN open_override '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (open_override IN (0, 1));',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 53) {
-          // Z contract v3: a Z is a (zDay, zSeq) label carried on sessions.
-          for (final stmt in const [
-            'ALTER TABLE zs ADD COLUMN z_day TEXT NULL;',
-            'ALTER TABLE zs ADD COLUMN z_seq INTEGER NOT NULL DEFAULT 1;',
-            'ALTER TABLE zs ADD COLUMN open_mode TEXT NULL;',
-            'ALTER TABLE zs ADD COLUMN close_mode TEXT NULL;',
-            'ALTER TABLE cash_sessions ADD COLUMN money_entered REAL NULL;',
-            'ALTER TABLE cash_sessions ADD COLUMN money_carried_over REAL NULL;',
-            'ALTER TABLE cash_sessions ADD COLUMN z_open_mode TEXT NULL;',
-            'ALTER TABLE cash_sessions ADD COLUMN is_closing_session '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (is_closing_session IN (0, 1));',
-            'ALTER TABLE cash_movements ADD COLUMN code TEXT NULL;',
-            'ALTER TABLE cash_movements ADD COLUMN is_synced '
-                'INTEGER NOT NULL DEFAULT 0 CHECK (is_synced IN (0, 1));',
-          ]) {
-            try {
-              await customStatement(stmt);
-            } catch (e) {/* may already exist */}
-          }
-          // Existing Zs take their opening calendar day — the only day they
-          // were ever stamped with. Text datetimes start with yyyy-MM-dd.
-          await customStatement(
-              "UPDATE zs SET z_day = substr(started_at, 1, 10) WHERE z_day IS NULL;");
-          await customStatement(
-              "UPDATE cash_movements SET code = 'CM-L' || id WHERE code IS NULL;");
-        }
-        if (from < 52) {
-          // Annulment tombstones: removing a line deletes its order_products
-          // row, so without this the Z had nothing left to count.
-          try {
-            await m.createTable(removedOrderItems);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 51) {
-          // Courses (entrée / plat / dessert). Null on every existing row,
-          // which is exactly right: nobody chose one, so nothing about how
-          // their tickets print changes.
-          try {
-            await customStatement(
-                'ALTER TABLE order_products ADD COLUMN course_no INTEGER;');
-          } catch (e) {/* may already exist */}
-        }
-
-        if (from < 50) {
-          // Delta printing for the CUSTOMER order ticket. Existing rows start
-          // at 0, which reads as "nothing has been put on a slip yet" — so the
-          // first additions-only print after upgrading behaves like a full
-          // one, then settles into deltas. That is the honest default: we
-          // genuinely do not know what was already handed to the customer.
-          try {
-            await customStatement('ALTER TABLE order_products ADD COLUMN '
-                'order_ticket_printed_quantity REAL NOT NULL DEFAULT 0.0;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 49) {
-          // Draft ticket-split arrangement — local only, see the table's own
-          // doc comment. New, so a straight create; nothing to migrate.
-          try {
-            await m.createTable(ticketDraftSplits);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 48) {
-          // Units another till sold out from under us.
-          try {
-            await m.createTable(serialConflicts);
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 47) {
-          // default_price becomes nullable so "no override" and "free" stop
-          // being the same value. SQLite cannot drop NOT NULL in place, and
-          // the column was written with a 0.0 default: rows that were never
-          // overridden are indistinguishable from free ones now, so the
-          // honest repair is to let the next sync restate them.
-          try {
-            await customStatement(
-                'UPDATE product_components SET default_price = NULL '
-                'WHERE default_price = 0;');
-          } catch (e) {/* column already nullable, or table absent */}
-        }
-        if (from < 46) {
-          // Charge-on-removal: the catalogue flag, and the local marker for a
-          // billed removal so the signal survives a restart and a re-sync.
-          try {
-            await customStatement('ALTER TABLE product_components ADD COLUMN '
-                'charge_on_removal INTEGER NOT NULL DEFAULT 0;');
-          } catch (e) {/* may already exist */}
-          try {
-            await customStatement('ALTER TABLE order_product_components ADD '
-                'COLUMN removal_charge INTEGER NOT NULL DEFAULT 0;');
-          } catch (e) {/* may already exist */}
-        }
-        if (from < 45) {
-          // The product an option stands for, so it can be routed to that
-          // product's station.
-          for (final col in const [
-            'linked_product_id INTEGER NULL',
-            'linked_variant_id INTEGER NULL',
-          ]) {
-            try {
-              await customStatement('ALTER TABLE components ADD COLUMN $col;');
-            } catch (e) {/* may already exist */}
-          }
-        }
-        if (from < 44) {
-          // Component group selection rules. The server has had these since
-          // V138; the POS was rendering every group as free-for-all steppers
-          // because it never stored them.
-          for (final col in const [
-            'color TEXT NULL',
-            "selection_type TEXT NOT NULL DEFAULT 'QUANTITY'",
-            'min_selection INTEGER NOT NULL DEFAULT 0',
-            'max_selection INTEGER NULL',
-            'free_quantity INTEGER NOT NULL DEFAULT 0',
-          ]) {
-            try {
-              await customStatement(
-                  'ALTER TABLE component_groups ADD COLUMN $col;');
-            } catch (e) {/* may already exist */}
-          }
-          for (final col in const [
-            'is_active INTEGER NOT NULL DEFAULT 1',
-            'display_order INTEGER NOT NULL DEFAULT 0',
-          ]) {
-            try {
-              await customStatement('ALTER TABLE components ADD COLUMN $col;');
-            } catch (e) {/* may already exist */}
-          }
-          try {
-            await m.createTable(productComponentGroups);
-          } catch (e) {/* may already exist */}
-        }
         if (from < 28) {
           // Booking resources: assigned resource on a scheduled line + the
           // Resources catalog and the per-product eligible pool.
@@ -1142,6 +840,360 @@ class AppDatabase extends _$AppDatabase {
           ]) {
             try {
               await customStatement('ALTER TABLE orders ADD COLUMN $col;');
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 43) {
+          // Reserved value and resource type on the cached diary.
+          for (final col in const [
+            'value REAL NULL',
+            'plan_resource_type TEXT NULL',
+          ]) {
+            try {
+              await customStatement(
+                  'ALTER TABLE agenda_bookings ADD COLUMN $col;');
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 44) {
+          // Component group selection rules. The server has had these since
+          // V138; the POS was rendering every group as free-for-all steppers
+          // because it never stored them.
+          for (final col in const [
+            'color TEXT NULL',
+            "selection_type TEXT NOT NULL DEFAULT 'QUANTITY'",
+            'min_selection INTEGER NOT NULL DEFAULT 0',
+            'max_selection INTEGER NULL',
+            'free_quantity INTEGER NOT NULL DEFAULT 0',
+          ]) {
+            try {
+              await customStatement(
+                  'ALTER TABLE component_groups ADD COLUMN $col;');
+            } catch (e) {/* may already exist */}
+          }
+          for (final col in const [
+            'is_active INTEGER NOT NULL DEFAULT 1',
+            'display_order INTEGER NOT NULL DEFAULT 0',
+          ]) {
+            try {
+              await customStatement('ALTER TABLE components ADD COLUMN $col;');
+            } catch (e) {/* may already exist */}
+          }
+          try {
+            await m.createTable(productComponentGroups);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 45) {
+          // The product an option stands for, so it can be routed to that
+          // product's station.
+          for (final col in const [
+            'linked_product_id INTEGER NULL',
+            'linked_variant_id INTEGER NULL',
+          ]) {
+            try {
+              await customStatement('ALTER TABLE components ADD COLUMN $col;');
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 46) {
+          // Charge-on-removal: the catalogue flag, and the local marker for a
+          // billed removal so the signal survives a restart and a re-sync.
+          try {
+            await customStatement('ALTER TABLE product_components ADD COLUMN '
+                'charge_on_removal INTEGER NOT NULL DEFAULT 0;');
+          } catch (e) {/* may already exist */}
+          try {
+            await customStatement('ALTER TABLE order_product_components ADD '
+                'COLUMN removal_charge INTEGER NOT NULL DEFAULT 0;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 47) {
+          // default_price becomes nullable so "no override" and "free" stop
+          // being the same value. SQLite cannot drop NOT NULL in place, and
+          // the column was written with a 0.0 default: rows that were never
+          // overridden are indistinguishable from free ones now, so the
+          // honest repair is to let the next sync restate them.
+          try {
+            await customStatement(
+                'UPDATE product_components SET default_price = NULL '
+                'WHERE default_price = 0;');
+          } catch (e) {/* column already nullable, or table absent */}
+        }
+        if (from < 48) {
+          // Units another till sold out from under us.
+          try {
+            await m.createTable(serialConflicts);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 49) {
+          // Draft ticket-split arrangement — local only, see the table's own
+          // doc comment. New, so a straight create; nothing to migrate.
+          try {
+            await m.createTable(ticketDraftSplits);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 50) {
+          // Delta printing for the CUSTOMER order ticket. Existing rows start
+          // at 0, which reads as "nothing has been put on a slip yet" — so the
+          // first additions-only print after upgrading behaves like a full
+          // one, then settles into deltas. That is the honest default: we
+          // genuinely do not know what was already handed to the customer.
+          try {
+            await customStatement('ALTER TABLE order_products ADD COLUMN '
+                'order_ticket_printed_quantity REAL NOT NULL DEFAULT 0.0;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 51) {
+          // Courses (entrée / plat / dessert). Null on every existing row,
+          // which is exactly right: nobody chose one, so nothing about how
+          // their tickets print changes.
+          try {
+            await customStatement(
+                'ALTER TABLE order_products ADD COLUMN course_no INTEGER;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 52) {
+          // Annulment tombstones: removing a line deletes its order_products
+          // row, so without this the Z had nothing left to count.
+          try {
+            await m.createTable(removedOrderItems);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 53) {
+          // Z contract v3: a Z is a (zDay, zSeq) label carried on sessions.
+          for (final stmt in const [
+            'ALTER TABLE zs ADD COLUMN z_day TEXT NULL;',
+            'ALTER TABLE zs ADD COLUMN z_seq INTEGER NOT NULL DEFAULT 1;',
+            'ALTER TABLE zs ADD COLUMN open_mode TEXT NULL;',
+            'ALTER TABLE zs ADD COLUMN close_mode TEXT NULL;',
+            'ALTER TABLE cash_sessions ADD COLUMN money_entered REAL NULL;',
+            'ALTER TABLE cash_sessions ADD COLUMN money_carried_over REAL NULL;',
+            'ALTER TABLE cash_sessions ADD COLUMN z_open_mode TEXT NULL;',
+            'ALTER TABLE cash_sessions ADD COLUMN is_closing_session '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (is_closing_session IN (0, 1));',
+            'ALTER TABLE cash_movements ADD COLUMN code TEXT NULL;',
+            'ALTER TABLE cash_movements ADD COLUMN is_synced '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (is_synced IN (0, 1));',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+          // Existing Zs take their opening calendar day — the only day they
+          // were ever stamped with. Text datetimes start with yyyy-MM-dd.
+          await customStatement(
+              "UPDATE zs SET z_day = substr(started_at, 1, 10) WHERE z_day IS NULL;");
+          await customStatement(
+              "UPDATE cash_movements SET code = 'CM-L' || id WHERE code IS NULL;");
+        }
+        if (from < 54) {
+          // Z v3 audit flags: system-closed sessions and time-limit overrides.
+          for (final stmt in const [
+            'ALTER TABLE cash_sessions ADD COLUMN auto_closed '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (auto_closed IN (0, 1));',
+            'ALTER TABLE cash_sessions ADD COLUMN z_override '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (z_override IN (0, 1));',
+            'ALTER TABLE zs ADD COLUMN open_override '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (open_override IN (0, 1));',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 55) {
+          // Notification outbox: kept until the server accepts each one.
+          try {
+            await m.createTable(pendingNotifications);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 56) {
+          // Per-session order number.
+          try {
+            await customStatement(
+                'ALTER TABLE orders ADD COLUMN session_order_no INTEGER NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 57) {
+          // Counters behind the per-session order number, one per scope.
+          try {
+            await m.createTable(orderNumberCounters);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 58) {
+          // Refund policy: product flag + refund audit fields.
+          for (final stmt in const [
+            'ALTER TABLE products ADD COLUMN refundable '
+                'INTEGER NOT NULL DEFAULT 1 CHECK (refundable IN (0, 1));',
+            'ALTER TABLE refunds ADD COLUMN reason_code TEXT NULL;',
+            'ALTER TABLE refunds ADD COLUMN approved_by INTEGER NULL;',
+            'ALTER TABLE refunds ADD COLUMN policy_flags TEXT NULL;',
+            'ALTER TABLE refunds ADD COLUMN earlier_sale '
+                'INTEGER NOT NULL DEFAULT 0 CHECK (earlier_sale IN (0, 1));',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 59) {
+          // Exchanges: refund credit spent on a new order.
+          for (final stmt in const [
+            'ALTER TABLE refunds ADD COLUMN exchange_amount '
+                'REAL NOT NULL DEFAULT 0.0;',
+            'ALTER TABLE refunds ADD COLUMN exchange_order_id INTEGER NULL;',
+            'ALTER TABLE refunds ADD COLUMN exchange_order_code TEXT NULL;',
+            'ALTER TABLE tickets ADD COLUMN exchange_refund_code TEXT NULL;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 60) {
+          // Order tags: the catalogue, and the tags on each order.
+          try {
+            await m.createTable(orderTags);
+          } catch (e) {/* may already exist */}
+          for (final stmt in const [
+            'ALTER TABLE orders ADD COLUMN tag_ids TEXT NULL;',
+            'ALTER TABLE orders ADD COLUMN tags_synced '
+                'INTEGER NOT NULL DEFAULT 1 CHECK (tags_synced IN (0, 1));',
+            'ALTER TABLE orders ADD COLUMN tags_sync_error TEXT NULL;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 61) {
+          // KDS timers: when each line reached the kitchen.
+          try {
+            await customStatement(
+                'ALTER TABLE order_products ADD COLUMN kitchen_at TEXT NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 62) {
+          // Take-away / delivery reference typed by the cashier.
+          try {
+            await customStatement(
+                'ALTER TABLE orders ADD COLUMN reference TEXT NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 63) {
+          // Conditional modifier groups ("Menu" shows Boisson/Accompagnement).
+          try {
+            await customStatement('ALTER TABLE product_component_groups '
+                'ADD COLUMN visible_when_component_ids TEXT NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 64) {
+          // Booking moved from order lines to reservations (backend V198):
+          // the provider list and the line-based diary cache are retired, the
+          // reservation cache replaces them. plan_* columns on order_products
+          // stay on disk, unmapped.
+          for (final stmt in const [
+            'DROP TABLE IF EXISTS agenda_bookings;',
+            'DROP TABLE IF EXISTS providers;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* already gone */}
+          }
+          try {
+            await m.createTable(cachedReservations);
+          } catch (e) {/* may already exist */}
+          try {
+            await m.createTable(agendaDaySnapshots);
+          } catch (e) {/* may already exist */}
+          for (final stmt in const [
+            'ALTER TABLE orders ADD COLUMN reservation_code TEXT NULL;',
+            'ALTER TABLE orders ADD COLUMN reservation_link_status TEXT NULL;',
+            'ALTER TABLE orders ADD COLUMN reservation_linked_order_code TEXT NULL;',
+            'ALTER TABLE resources ADD COLUMN color TEXT NULL;',
+            'ALTER TABLE resources ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 65) {
+          // Split bill (backend V201): the ticket's `split` JSON as sent and
+          // pulled — mode, part/parts, groupId, the lines it paid.
+          try {
+            await customStatement(
+                'ALTER TABLE tickets ADD COLUMN split_details TEXT NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 66) {
+          // Cancelled lines (backend v2 order push): every line gets a
+          // permanent lineUid on insert — older lines keep NULL, so their
+          // order stays on v1 — and a running cut total; lines cancelled whole
+          // are kept for the push in their own table.
+          for (final stmt in const [
+            'ALTER TABLE order_products ADD COLUMN line_uid TEXT NULL;',
+            'ALTER TABLE order_products ADD COLUMN canceled_quantity REAL NOT NULL DEFAULT 0.0;',
+            'ALTER TABLE order_products ADD COLUMN canceled_at TEXT NULL;',
+            'ALTER TABLE order_products ADD COLUMN canceled_by INTEGER NULL;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
+          try {
+            await m.createTable(cancelledOrderLines);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 67) {
+          // Per-product kitchen preparation time (`preparingDuration` on
+          // GET /pos/products). Filled by the next product sync.
+          try {
+            await customStatement(
+                'ALTER TABLE products ADD COLUMN preparing_duration INTEGER NULL;');
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 68) {
+          // Expenses (docs/EXPENSES_CONTRACT.md) and their category cache.
+          try {
+            await m.createTable(expenses);
+          } catch (e) {/* may already exist */}
+          try {
+            await m.createTable(expenseCategories);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 69) {
+          // Sales channels (docs/SALES_CHANNELS_CONTRACT.md): the synced
+          // channels and their prices, and the channel snapshot on an order.
+          try {
+            await m.createTable(salesChannels);
+          } catch (e) {/* may already exist */}
+          try {
+            await m.createTable(salesChannelPrices);
+          } catch (e) {/* may already exist */}
+          for (final ddl in const [
+            'ALTER TABLE orders ADD COLUMN sales_channel_id INTEGER NULL;',
+            'ALTER TABLE orders ADD COLUMN sales_channel_name TEXT NULL;',
+          ]) {
+            try {
+              await customStatement(ddl);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 71) {
+          // Staff PIN / badge (docs/STAFF_ID_CONTRACT.md): each person's PIN
+          // and badge UID, and the user a waiter inherits permissions from.
+          // v70 was a local-only build with hash columns (pin_hash,
+          // badge_hash, badge_salt); they are left unused.
+          for (final ddl in const [
+            'ALTER TABLE users ADD COLUMN staff_pin TEXT NULL;',
+            'ALTER TABLE users ADD COLUMN staff_badge TEXT NULL;',
+            'ALTER TABLE waiters ADD COLUMN staff_pin TEXT NULL;',
+            'ALTER TABLE waiters ADD COLUMN staff_badge TEXT NULL;',
+            'ALTER TABLE waiters ADD COLUMN user_id INTEGER NULL;',
+          ]) {
+            try {
+              await customStatement(ddl);
             } catch (e) {/* may already exist */}
           }
         }

@@ -67,6 +67,29 @@ Color resourceTint(AgendaResource r, ColorScheme cs) => Color.alphaBlend(
   cs.surface,
 );
 
+const _typeOrder = ['STAFF', 'ROOM', 'CHAIR', 'HELPER', 'EQUIPMENT', 'OTHER'];
+
+/// People first, then rooms, chairs, helpers, equipment; unknown types last.
+int resourceTypeRank(String type) {
+  final i = _typeOrder.indexOf(type);
+  return i < 0 ? _typeOrder.length : i;
+}
+
+/// "Person", "Room", "Chair"… for a resource type.
+String resourceTypeLabel(String type, AppLocalizations l10n) =>
+    _typeOrder.contains(type)
+    ? l10n.translate('res_type_$type')
+    : l10n.translate('res_type_OTHER');
+
+IconData resourceTypeIcon(String type) => switch (type) {
+  'STAFF' => Icons.person_outline_rounded,
+  'ROOM' => Icons.meeting_room_outlined,
+  'CHAIR' => Icons.chair_outlined,
+  'HELPER' => Icons.support_agent_outlined,
+  'EQUIPMENT' => Icons.handyman_outlined,
+  _ => Icons.category_outlined,
+};
+
 /// "1 appt" / "3 appts".
 String appointmentCount(int n, AppLocalizations l10n) => n == 1
     ? l10n.translate('res_appointment_one')

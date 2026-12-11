@@ -25,6 +25,15 @@ class Waiters extends Table {
   DateTimeColumn get createdAt => dateTime().clientDefault(() => DateTime.now())();
   DateTimeColumn get updatedAt => dateTime().clientDefault(() => DateTime.now())();
 
+  /// Staff PIN and badge UID for identifying at the till — a separate value
+  /// from the waiter app's [pin]. Plain text by the backend's ruling; see
+  /// services/staff_identity.dart.
+  TextColumn get staffPin => text().nullable()();
+  TextColumn get staffBadge => text().nullable()();
+
+  /// The POS user whose permissions this waiter works with on the till.
+  IntColumn get userId => integer().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }

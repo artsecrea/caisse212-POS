@@ -47,6 +47,7 @@ class SettingsKeys {
   static const String showCancelOrderButton = 'show_cancel_order_button';
   static const String showRefundButton = 'show_refund_button';
   static const String showTagsButton = 'show_tags_button';
+  static const String showExpenseButton = 'show_expense_button';
   static const String showReserveButton = 'show_reserve_button';
   static const String actionButtonAlignment = 'action_button_alignment';
   static const String syncUnpaidOrders = 'sync_unpaid_orders';
@@ -288,6 +289,20 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       _prefs.setStringList(SettingsKeys.buttonOrder, buttonOrder);
     }
 
+    // Migration: Add 'expense' after 'cashDrawer' for tills with a saved
+    // order — both are about cash going in and out of the drawer.
+    if (!buttonOrder.contains('expense')) {
+      final mutableList = List<String>.from(buttonOrder);
+      final anchor = mutableList.indexOf('cashDrawer');
+      if (anchor >= 0) {
+        mutableList.insert(anchor + 1, 'expense');
+      } else {
+        mutableList.add('expense');
+      }
+      buttonOrder = mutableList;
+      _prefs.setStringList(SettingsKeys.buttonOrder, buttonOrder);
+    }
+
     // Migration: Add 'reserve' before 'pay' for tills with a saved order.
     if (!buttonOrder.contains('reserve')) {
       final mutableList = List<String>.from(buttonOrder);
@@ -364,6 +379,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           _prefs.getBool(SettingsKeys.showCancelOrderButton) ?? false,
       showRefundButton: _prefs.getBool(SettingsKeys.showRefundButton) ?? true,
       showTagsButton: _prefs.getBool(SettingsKeys.showTagsButton) ?? true,
+      showExpenseButton:
+          _prefs.getBool(SettingsKeys.showExpenseButton) ?? true,
       showReserveButton:
           _prefs.getBool(SettingsKeys.showReserveButton) ?? true,
       showDailySummaryButton: _prefs.getBool(SettingsKeys.showDailySummaryButton) ?? false,
@@ -704,6 +721,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setShowTagsButton(bool value) async {
     await _prefs.setBool(SettingsKeys.showTagsButton, value);
     state = state.copyWith(showTagsButton: value);
+  }
+
+  Future<void> setShowExpenseButton(bool value) async {
+    await _prefs.setBool(SettingsKeys.showExpenseButton, value);
+    state = state.copyWith(showExpenseButton: value);
   }
 
   Future<void> setShowReserveButton(bool value) async {
@@ -1284,6 +1306,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _prefs.remove(SettingsKeys.showCancelOrderButton);
     await _prefs.remove(SettingsKeys.showRefundButton);
     await _prefs.remove(SettingsKeys.showTagsButton);
+    await _prefs.remove(SettingsKeys.showExpenseButton);
     await _prefs.remove(SettingsKeys.showReserveButton);
     await _prefs.remove(SettingsKeys.showTipButton);
     await _prefs.remove(SettingsKeys.buttonOrder);

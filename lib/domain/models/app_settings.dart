@@ -127,6 +127,9 @@ class AppSettings {
   final bool showRefundButton;
   /// Main-screen Tag button: put back-office order tags on the current order.
   final bool showTagsButton;
+  /// Main-screen Expense button: cash out of the drawer, with its slip.
+  /// Still hidden from users without `pos:expense:create`.
+  final bool showExpenseButton;
 
   /// "Reserve": book the cart's services on the agenda instead of selling
   /// them now. Shown only when the cart holds a bookable service.
@@ -533,6 +536,7 @@ class AppSettings {
     this.showCancelOrderButton = false,
     this.showRefundButton = true,
     this.showTagsButton = true,
+    this.showExpenseButton = true,
     this.showReserveButton = true,
     this.buttonOrder = const [
       'persons',
@@ -547,6 +551,7 @@ class AppSettings {
       'print',
       'dailySummary',
       'cashDrawer',
+      'expense',
       'cancelOrder',
       'refund',
       'tags',
@@ -675,6 +680,7 @@ class AppSettings {
     bool? showCancelOrderButton,
     bool? showRefundButton,
     bool? showTagsButton,
+    bool? showExpenseButton,
     bool? showReserveButton,
     List<String>? buttonOrder,
     ActionButtonAlignment? actionButtonAlignment,
@@ -802,6 +808,7 @@ class AppSettings {
           showCancelOrderButton ?? this.showCancelOrderButton,
       showRefundButton: showRefundButton ?? this.showRefundButton,
       showTagsButton: showTagsButton ?? this.showTagsButton,
+      showExpenseButton: showExpenseButton ?? this.showExpenseButton,
       showReserveButton: showReserveButton ?? this.showReserveButton,
       buttonOrder: buttonOrder ?? this.buttonOrder,
       actionButtonAlignment:
@@ -956,6 +963,7 @@ class AppSettings {
       'showCancelOrderButton': showCancelOrderButton,
       'showRefundButton': showRefundButton,
       'showTagsButton': showTagsButton,
+      'showExpenseButton': showExpenseButton,
       'showReserveButton': showReserveButton,
       'buttonOrder': buttonOrder,
       'actionButtonAlignment': actionButtonAlignment.name,
@@ -1091,6 +1099,7 @@ class AppSettings {
       showCancelOrderButton: json['showCancelOrderButton'] as bool? ?? false,
       showRefundButton: json['showRefundButton'] as bool? ?? true,
       showTagsButton: json['showTagsButton'] as bool? ?? true,
+      showExpenseButton: json['showExpenseButton'] as bool? ?? true,
       showReserveButton: json['showReserveButton'] as bool? ?? true,
       buttonOrder: (json['buttonOrder'] as List<dynamic>?)?.cast<String>() ?? const [
         'persons',
@@ -1105,6 +1114,7 @@ class AppSettings {
         'print',
         'dailySummary',
       'cashDrawer',
+      'expense',
       'cancelOrder',
       'refund',
       'tags',

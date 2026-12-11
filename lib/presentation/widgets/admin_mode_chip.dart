@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../providers/staff_id_provider.dart';
 import '../../providers/admin_elevation_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../services/activity_log_service.dart';
@@ -18,7 +19,7 @@ class AdminModeChip extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final elevation = ref.watch(adminElevationProvider);
-    final currentUser = ref.watch(currentUserProvider);
+    final currentUser = ref.watch(effectiveUserProvider);
     // The chip is meaningless for admins — they already bypass every check.
     // Only hide when nothing has been elevated, so an in-flight elevation
     // session still renders a way to revoke.

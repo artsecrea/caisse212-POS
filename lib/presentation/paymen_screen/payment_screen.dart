@@ -23,6 +23,7 @@ import '../../providers/sync_manager_provider.dart';
 import '../../providers/network_provider.dart';
 import '../../services/permission_service.dart';
 import '../../services/activity_log_service.dart';
+import '../widgets/staff_lock.dart' show requestPermissionOrSwitch;
 import '../widgets/print_status_indicator.dart';
 import '../widgets/adaptive_text_field.dart';
 import '../widgets/cash_pad.dart';
@@ -3233,16 +3234,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   Future<void> _processPayment(int ticketIndex, TicketData ticket) async {
     if (_isProcessing) return;
-    if (!ref
-        .read(permissionServiceProvider)
-        .hasPermission(Permissions.ticketsCreate)) {
-      final l10n = AppLocalizations.of(context)!;
-      SnackBarHelper.showToast(
-        l10n.translate('no_permission'),
-        kind: ToastKind.error,
-      );
+    // "Identify to work" mode offers to switch to someone who may.
+    if (!await requestPermissionOrSwitch(
+        context, ref, Permissions.ticketsCreate)) {
       return;
     }
+    if (!mounted) return;
     setState(() => _isProcessing = true);
     final database = ref.read(databaseProvider);
     final session = ref.read(currentSessionProvider);
@@ -3451,6 +3448,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
             customerPhone: widget.order.customerPhone,
             deliveryAddress: widget.order.deliveryAddress,
             reference: widget.order.reference,
+            salesChannelName: widget.order.salesChannelName,
             tableName: widget.order.tableName,
             numberOfPersons: widget.order.numberOfPersons,
           );
@@ -3503,15 +3501,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
     final plan = _planOf(ticket);
     if (plan == null || _isProcessing) return;
     final l10n = AppLocalizations.of(context)!;
-    if (!ref
-        .read(permissionServiceProvider)
-        .hasPermission(Permissions.ticketsCreate)) {
-      SnackBarHelper.showToast(
-        l10n.translate('no_permission'),
-        kind: ToastKind.error,
-      );
+    // "Identify to work" mode offers to switch to someone who may.
+    if (!await requestPermissionOrSwitch(
+        context, ref, Permissions.ticketsCreate)) {
       return;
     }
+    if (!mounted) return;
     final session = ref.read(currentSessionProvider);
     final orderId = widget.order.orderId;
     if (session == null || orderId == null) {
@@ -3687,6 +3682,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
             customerPhone: widget.order.customerPhone,
             deliveryAddress: widget.order.deliveryAddress,
             reference: widget.order.reference,
+            salesChannelName: widget.order.salesChannelName,
             tableName: widget.order.tableName,
             numberOfPersons: widget.order.numberOfPersons,
           );
@@ -4046,16 +4042,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   /// Pay all unpaid tickets — reads fresh state before each payment to avoid stale-state bugs
   Future<void> _payAllTickets() async {
-    if (!ref
-        .read(permissionServiceProvider)
-        .hasPermission(Permissions.ticketsCreate)) {
-      final l10n = AppLocalizations.of(context)!;
-      SnackBarHelper.showToast(
-        l10n.translate('no_permission'),
-        kind: ToastKind.error,
-      );
+    // "Identify to work" mode offers to switch to someone who may.
+    if (!await requestPermissionOrSwitch(
+        context, ref, Permissions.ticketsCreate)) {
       return;
     }
+    if (!mounted) return;
     // Snapshot the count once; iterate by re-reading state each time so we always
     // operate on the up-to-date ticket list (state is now updated synchronously in _processPayment).
     final initialCount = ref.read(ticketsProvider).length;
@@ -4587,16 +4579,12 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   Future<void> _printTicket(TicketData ticket) async {
     if (ticket.ticketId == null) return;
-    if (!ref
-        .read(permissionServiceProvider)
-        .hasPermission(Permissions.ticketsPrint)) {
-      final l10n = AppLocalizations.of(context)!;
-      SnackBarHelper.showToast(
-        l10n.translate('no_permission'),
-        kind: ToastKind.error,
-      );
+    // "Identify to work" mode offers to switch to someone who may.
+    if (!await requestPermissionOrSwitch(
+        context, ref, Permissions.ticketsPrint)) {
       return;
     }
+    if (!mounted) return;
     final printingService = ref.read(printingServiceProvider);
     final currentUser = ref.read(currentUserProvider);
     final prefs = ref.read(sharedPreferencesProvider);
@@ -4670,6 +4658,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
         customerPhone: widget.order.customerPhone,
         deliveryAddress: widget.order.deliveryAddress,
         reference: widget.order.reference,
+        salesChannelName: widget.order.salesChannelName,
         tableName: widget.order.tableName,
         numberOfPersons: widget.order.numberOfPersons,
         orderType: widget.order.type,

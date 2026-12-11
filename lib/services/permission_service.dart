@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/database_providers.dart';
 import '../providers/admin_elevation_provider.dart';
 import '../providers/settings_provider.dart';
+import '../providers/staff_id_provider.dart';
 
 /// Permission Service for checking user permissions
 class PermissionService {
@@ -123,6 +124,14 @@ class Permissions {
     refundsOverride,
   ];
 
+  // Expenses: cash out of the drawer (docs/EXPENSES_CONTRACT.md). Like
+  // `pos:z:*`, not seeded until the backend ships them; update and cancel can
+  // hide cash, so they belong to managers.
+  static const String expenseCreate = 'pos:expense:create';
+  static const String expenseView = 'pos:expense:view';
+  static const String expenseUpdate = 'pos:expense:update';
+  static const String expenseCancel = 'pos:expense:cancel';
+
   // Printing
   static const String printing = 'pos:printing';
 
@@ -233,6 +242,10 @@ class Permissions {
   static const String catalog = 'pos:catalog';
   static const String productsModify = 'pos:products:modify';
 
+  /// Give a person an RFID badge from the till, or take it back
+  /// (docs/STAFF_ID_CONTRACT.md). Seeded to admin roles only.
+  static const String staffBadge = 'pos:staff:badge';
+
   // Settings
   static const String settingsView = 'pos:settings:view';
   static const String settingsUpdate = 'pos:settings:update';
@@ -278,7 +291,9 @@ class Permissions {
 
 /// Provider for Permission Service
 final permissionServiceProvider = Provider<PermissionService>((ref) {
-  final currentUser = ref.watch(currentUserProvider);
+  // In "identify to work" mode, whoever identified at the till by PIN or
+  // badge — not the session owner (docs/STAFF_ID_CONTRACT.md).
+  final currentUser = ref.watch(effectiveUserProvider);
   final elevation = ref.watch(adminElevationProvider);
   final cashierDefaults = ref.watch(settingsProvider).cashierDefaultPermissions;
   return PermissionService(

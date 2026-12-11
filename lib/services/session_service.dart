@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:drift/drift.dart';
 import '../core/enums.dart';
 import '../data/database/app_database.dart';
 import '../domain/models/session_rules.dart';
 import 'cash_movement_service.dart';
+import 'expense_service.dart' show ExpenseSummary;
 import 'daily_summary_service.dart';
 import 'session_z_details.dart';
 import 'cash_report_sections.dart' show CashReportSections;
@@ -143,6 +145,11 @@ class SessionSummary {
   /// refunds — what the Z prints and the session `details` carry.
   final RefundBreakdown refunds;
 
+  /// Expenses paid out of this drawer (active ones only; cancelled ones put
+  /// the cash back). [expenses] carries the per-category split for reports.
+  final ExpenseSummary expenses;
+  double get expensesTotal => expenses.total;
+
   SessionSummary({
     required this.session,
     required this.breakdown,
@@ -153,6 +160,7 @@ class SessionSummary {
     this.refundsTotal = 0,
     this.refundsCash = 0,
     this.refunds = RefundBreakdown.empty,
+    this.expenses = ExpenseSummary.empty,
   });
 
   double get totalCash => breakdown.cash;
@@ -180,11 +188,14 @@ class SessionSummary {
   /// term the drawer reads short by exactly the cash refunded, every close.
   /// Only the cash part is subtracted: a card sale refunded to a card moves no
   /// notes, and counting it would invent a surplus instead.
+  ///
+  /// Expenses are cash out of the drawer too, so they come off the same way.
   double get expectedCashAtEnd =>
       session.moneyAtStart +
       breakdown.cash +
       cashMovementsNet -
-      refundsCash;
+      refundsCash -
+      expensesTotal;
 
   /// Key/value snapshot persisted on the session at close.
   Map<String, dynamic> get details => {
@@ -196,6 +207,8 @@ class SessionSummary {
         'cashPaidOut': cashPaidOut,
         'refundsTotal': refundsTotal,
         'refundsCash': refundsCash,
+        'expensesTotal': expensesTotal,
+        'expensesCount': expenses.count,
       };
 }
 
@@ -246,6 +259,8 @@ class SessionService {
 
   SessionService(this._database);
 
+  static final _codeRandom = Random();
+
   /// Start a new cash session
   ///
   /// [moneyEntered] is the cash the cashier brought in, [moneyCarriedOver]
@@ -267,8 +282,18 @@ class SessionService {
     final now = DateTime.now();
     final dateStr = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
     final timeStr = '${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
-    final randomSuffix = now.microsecond.toString().padLeft(3, '0').substring(0, 3);
-    final sessionCode = 'CS-$dateStr-$timeStr-$randomSuffix';
+    // A random suffix, retried on a clash: the old one came from the
+    // microseconds, which Windows' coarse clock leaves the same within a
+    // second, so two sessions opened in the same second collided on the
+    // unique code.
+    String sessionCode;
+    do {
+      final randomSuffix = _codeRandom.nextInt(1000).toString().padLeft(3, '0');
+      sessionCode = 'CS-$dateStr-$timeStr-$randomSuffix';
+    } while (await (_database.select(_database.cashSessions)
+              ..where((s) => s.code.equals(sessionCode)))
+            .getSingleOrNull() !=
+        null);
 
     final id = await _database.into(_database.cashSessions).insert(
       CashSessionsCompanion.insert(
@@ -580,6 +605,8 @@ class SessionService {
     // one per order, on whichever ticket settled first. Reconstructed rather
     // than read off a ticket row because no ticket row carries it.
     final feeByTicketId = await _deliveryFeeByTicket(tickets);
+    final expenses =
+        await ExpenseSummary.forSessions(_database, [sessionId]);
 
     return SessionSummary(
       session: session,
@@ -592,6 +619,7 @@ class SessionService {
       refundsTotal: refundsTotal,
       refundsCash: refundsCash,
       refunds: refundBreakdown,
+      expenses: expenses,
     );
   }
 

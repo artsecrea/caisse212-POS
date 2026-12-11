@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/sales_channel_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/component_rules.dart';
 import '../../domain/models/order_models.dart';
 import '../../services/permission_service.dart';
+import '../../services/sales_channel_pricing.dart';
 import '../../utils/app_localizations.dart';
 import '../../utils/button_styles.dart';
 import '../../utils/currency_formatter.dart';
@@ -232,8 +234,8 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
 
       setState(() {
         _selectedVariant = vData;
-        _variantPrice = variant.price;
-        _variantTva = variant.tvaAmount;
+        _variantPrice = _variantChannelPrice(variant);
+        _variantTva = _variantChannelTva(variant);
         _variantImageUrl = variant.imageUrl;
         _variantName = variant.name;
       });
@@ -272,8 +274,8 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
           final variant = vData['variant'];
           setState(() {
             _selectedVariant = vData;
-            _variantPrice = variant.price;
-            _variantTva = variant.tvaAmount;
+            _variantPrice = _variantChannelPrice(variant);
+            _variantTva = _variantChannelTva(variant);
             _variantImageUrl = variant.imageUrl;
             _variantName = variant.name;
           });
@@ -633,7 +635,7 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
       return;
     }
 
-    final componentsAsync = ref.read(productComponentsProvider(_productId));
+    final componentsAsync = ref.read(pricedProductComponentsProvider(_productId));
     if (!componentsAsync.hasValue) {
       SnackBarHelper.showWarningSnackBar(
           context, ref, 'Components not loaded yet, please try again');
@@ -798,8 +800,8 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
       final variant = _selectedVariant!['variant'];
       variantId = variant.id;
       variantName = variant.name;
-      variantPrice = variant.price;
-      variantTva = variant.tvaAmount;
+      variantPrice = _variantChannelPrice(variant);
+      variantTva = _variantChannelTva(variant);
       variantImageUrl = variant.imageUrl;
     }
 
@@ -821,6 +823,19 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
     });
   }
 
+  /// A variant's price on the open ticket's sales channel: its own override
+  /// if the channel has one, else the rule on the variant price.
+  double _variantChannelPrice(dynamic variant) => channelUnitPrice(
+      ref.read(currentSalesChannelProvider),
+      productId: _productId,
+      variantId: variant.id as int,
+      base: (variant.price as num).toDouble());
+
+  double _variantChannelTva(dynamic variant) => scaledTva(
+      base: (variant.price as num).toDouble(),
+      baseTva: (variant.tvaAmount as num).toDouble(),
+      price: _variantChannelPrice(variant));
+
   // ─── Build ───────────────────────────────────────────────────────────────────
 
   @override
@@ -836,7 +851,8 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
         // back — the tax falling out of the price a little more on every
         // reopen.
         ? (widget.product as OrderItem).finalPrice
-        : widget.product.finalPrice;
+        : channelUnitPrice(ref.watch(currentSalesChannelProvider),
+            productId: _productId, base: widget.product.finalPrice);
     final baseProductImageUrl = widget.product is OrderItem
         ? (widget.product as OrderItem).imageUrl
         : widget.product.imageUrl;
@@ -855,7 +871,7 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
     final attributesAsync =
     _isVariantProduct ? ref.watch(productAttributesProvider(_productId)) : null;
 
-    final componentsAsync = ref.watch(productComponentsProvider(_productId));
+    final componentsAsync = ref.watch(pricedProductComponentsProvider(_productId));
     final componentGroupsAsync = ref.watch(componentGroupsProvider);
 
     final componentRulesAsync =
@@ -1001,7 +1017,7 @@ class _ProductModificationDialogState extends ConsumerState<ProductModificationD
   // ─── Left panel: Quantity, Discount, Note, Preview ───────────────────────────
 
   Widget _buildLeftPanel(double basePrice, AppLocalizations l10n, CurrencyFormatter currencyFormatter) {
-    final componentsAsync = ref.watch(productComponentsProvider(_productId));
+    final componentsAsync = ref.watch(pricedProductComponentsProvider(_productId));
     final currency = ref.watch(settingsProvider).currency;
 
     return componentsAsync.when(

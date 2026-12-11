@@ -156,6 +156,7 @@ class SocketOrderRepository {
       clientName: clientName,
       products: socketProducts,
       note: order.note,
+      salesChannelName: order.salesChannelName,
     );
   }
 
@@ -264,6 +265,7 @@ class SocketOrderRepository {
               clientName: socketOrder.clientName,
               products: filteredProducts,
               note: socketOrder.note,
+              salesChannelName: socketOrder.salesChannelName,
             ));
           }
         }

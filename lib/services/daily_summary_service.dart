@@ -7,6 +7,7 @@ import '../core/enums.dart';
 import '../data/database/app_database.dart';
 import '../utils/user_display.dart';
 import 'cash_movement_service.dart';
+import 'expense_service.dart' show ExpenseSummary;
 import 'refund_service.dart';
 import 'session_service.dart' show PaymentBreakdown;
 import 'z_service.dart' show ZService;
@@ -367,6 +368,9 @@ class SessionSummaryReport {
   final double cashPaidIn;
   final double cashPaidOut;
 
+  /// Active expenses paid out of this drawer.
+  final double expensesTotal;
+
   /// Refunds in this scope. [refundsTotal] is every method (a report line);
   /// [refundsCash] is the part that physically left the drawer.
   final double refundsTotal;
@@ -413,6 +417,7 @@ class SessionSummaryReport {
     this.countNotes,
     this.cashPaidIn = 0,
     this.cashPaidOut = 0,
+    this.expensesTotal = 0,
     this.refundsTotal = 0,
     this.refundsCash = 0,
     this.deliveryFees = 0,
@@ -435,7 +440,11 @@ class SessionSummaryReport {
   /// reach `transactions`, so [paidByCash] has not seen them, and the drawer
   /// would read short by exactly the refunded cash at every close.
   double get expectedCash =>
-      startingBalance + paidByCash + cashMovementsNet - refundsCash;
+      startingBalance +
+      paidByCash +
+      cashMovementsNet -
+      refundsCash -
+      expensesTotal;
 }
 
 /// Model for the overall daily summary
@@ -662,6 +671,7 @@ class DailySummaryService {
     // and variance match what the close dialog showed on screen.
     final cashTotals =
         await CashMovementService(_db).totalsForSessions([sessionId]);
+    final expenses = await ExpenseSummary.forSessions(_db, [sessionId]);
 
     // Refunds, for the same reason: the printed figure must equal the screen.
     final refundSvc = RefundService(_db);
@@ -851,6 +861,7 @@ class DailySummaryService {
       cancelledAmount: cancelledAmount,
       cashPaidIn: cashTotals.paidIn,
       cashPaidOut: cashTotals.paidOut,
+      expensesTotal: expenses.total,
       refundsTotal: refundsTotal,
       refundsCash: refundsCash,
       deliveryFees: deliveryFees,
@@ -1593,6 +1604,8 @@ class DailySummaryService {
       'products': productRows,
       'categories': [],
       'stations': [],
+      'expenses':
+          (await ExpenseSummary.forSessions(_db, [sessionId])).toEmailJson(),
       'zReport': {
         'issuedAt': DateTime.now().toUtc().toIso8601String(),
         'zNumber': zNumber ?? 1,

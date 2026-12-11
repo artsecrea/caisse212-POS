@@ -144,6 +144,7 @@ class NotificationParams {
       'refundsCash': _money(s.refundsCash),
       'cashPaidIn': _money(s.cashPaidIn),
       'cashPaidOut': _money(s.cashPaidOut),
+      'expensesTotal': _money(s.expensesTotal),
       'deliveryFees': _money(s.deliveryFees),
       if (zDay != null) 'zDay': zDay,
       if (zSeq != null) 'zSeq': zSeq.toString(),
@@ -190,8 +191,9 @@ class NotificationParams {
     final r = report;
     double? counted;
     double? variance;
-    var refunds = 0.0, paidIn = 0.0, paidOut = 0.0;
+    var refunds = 0.0, paidIn = 0.0, paidOut = 0.0, expenses = 0.0;
     for (final s in r.sessions) {
+      expenses += s.expensesTotal;
       if (s.countedCash != null) counted = (counted ?? 0) + s.countedCash!;
       if (s.variance != null) variance = (variance ?? 0) + s.variance!;
       refunds += s.refundsTotal;
@@ -233,6 +235,7 @@ class NotificationParams {
       'refundsTotal': _money(refunds),
       'cashPaidIn': _money(paidIn),
       'cashPaidOut': _money(paidOut),
+      'expensesTotal': _money(expenses),
       'deliveryFees': _money(r.totalDeliveryFees),
       if (counted != null) 'countedCash': _money(counted),
       if (variance != null) 'variance': _money(variance),

@@ -2297,6 +2297,170 @@ class ApiService {
     }
   }
 
+  // ── Expenses (docs/EXPENSES_CONTRACT.md) ──────────────────────────────────
+
+  /// `GET /pos/expense-categories`, archived ones included. Null when the
+  /// server has no such route yet: keep the cached list.
+  Future<List<Map<String, dynamic>>?> fetchExpenseCategories() async {
+    final response = await _dio.get(
+      '/pos/expense-categories',
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    if (response.statusCode == 404) return null;
+    final data = response.data;
+    final list = data is List
+        ? data
+        : (data is Map && data['categories'] is List
+            ? data['categories'] as List
+            : null);
+    if (response.statusCode == 200 && list != null) {
+      return [
+        for (final c in list)
+          if (c is Map) Map<String, dynamic>.from(c),
+      ];
+    }
+    throw Exception('Expense categories: HTTP ${response.statusCode}');
+  }
+
+  /// `GET /pos/sales-channels` → the full channel list with each channel's
+  /// `prices[]`, or null when the server predates sales channels (404).
+  /// Throws on anything else so the caller keeps its local copy.
+  Future<List<Map<String, dynamic>>?> fetchSalesChannels() async {
+    final response = await _dio.get(
+      '/pos/sales-channels',
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    if (response.statusCode == 404) return null;
+    final data = response.data;
+    final list = data is List
+        ? data
+        : (data is Map && data['channels'] is List
+            ? data['channels'] as List
+            : null);
+    if (response.statusCode == 200 && list != null) {
+      return [
+        for (final c in list)
+          if (c is Map) Map<String, dynamic>.from(c),
+      ];
+    }
+    throw Exception('Sales channels: HTTP ${response.statusCode}');
+  }
+
+  /// `PUT /pos/staff/badge` — give a user or a waiter an RFID badge
+  /// (docs/STAFF_ID_CONTRACT.md). Answers with the badge as the server stored
+  /// it, kept locally so the card works at once. [byUserId] is who enrolls:
+  /// the server then checks their pos:staff:badge. Throws
+  /// [StaffBadgeException].
+  Future<String> assignStaffBadge({
+    required String kind,
+    required int id,
+    required String badge,
+    int? byUserId,
+  }) async {
+    final response = await _dio.put(
+      '/pos/staff/badge',
+      data: {
+        'kind': kind,
+        'id': id,
+        'badge': badge,
+        if (byUserId != null) 'byUserId': byUserId,
+      },
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    final data = response.data;
+    if (response.statusCode == 200) {
+      final stored = data is Map ? data['staffBadge']?.toString() : null;
+      return (stored == null || stored.isEmpty) ? badge : stored;
+    }
+    throw StaffBadgeException.fromResponse(response.statusCode, data);
+  }
+
+  /// `DELETE /pos/staff/badge?kind=&id=` — take a badge back.
+  Future<void> removeStaffBadge(
+      {required String kind, required int id, int? byUserId}) async {
+    final response = await _dio.delete(
+      '/pos/staff/badge',
+      queryParameters: {
+        'kind': kind,
+        'id': id,
+        if (byUserId != null) 'byUserId': byUserId,
+      },
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    final code = response.statusCode ?? 0;
+    if (code >= 200 && code < 300) return;
+    throw StaffBadgeException.fromResponse(code, response.data);
+  }
+
+  /// `POST /pos/expenses/bulk` → the server's per-item `results`, or null when
+  /// the server has no bulk route (404/405) so the caller falls back to one
+  /// PUT each. Throws on a transport failure or a 5xx: nothing acknowledged.
+  Future<List<Map<String, dynamic>>?> pushExpensesBulk(
+      List<Map<String, dynamic>> expenses) async {
+    final response = await _dio.post(
+      '/pos/expenses/bulk',
+      data: {'expenses': expenses},
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    if (response.statusCode == 404 || response.statusCode == 405) return null;
+    final data = response.data;
+    if (response.statusCode == 200 && data is Map && data['results'] is List) {
+      return [
+        for (final r in data['results'] as List)
+          if (r is Map) Map<String, dynamic>.from(r),
+      ];
+    }
+    throw Exception('Expenses bulk: HTTP ${response.statusCode}');
+  }
+
+  /// `PUT /pos/expenses/{uuid}`, answered in the same shape as one bulk
+  /// result so both paths share the handling. Throws on a transport failure
+  /// or a 5xx.
+  Future<Map<String, dynamic>> putExpense(
+      String uuid, Map<String, dynamic> expense) async {
+    final response = await _dio.put(
+      '/pos/expenses/${Uri.encodeComponent(uuid)}',
+      data: expense,
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    final code = response.statusCode ?? 0;
+    final data = response.data is Map
+        ? Map<String, dynamic>.from(response.data as Map)
+        : <String, dynamic>{};
+    Map<String, dynamic> error(String fallback) => {
+          'code': data['code'] ?? (data['error'] is Map ? data['error']['code'] : null) ?? fallback,
+          'message': data['message'] ?? (data['error'] is Map ? data['error']['message'] : null) ?? 'HTTP $code',
+        };
+    if (code == 201) return {'uuid': uuid, 'status': 'CREATED', ...data};
+    if (code == 200) return {'uuid': uuid, 'status': data['status'] ?? 'UPDATED', ...data};
+    if (code == 404) {
+      return {'uuid': uuid, 'status': 'RETRY', 'error': error('SESSION_NOT_FOUND')};
+    }
+    if (code == 409) {
+      return {'uuid': uuid, 'status': 'REJECTED', 'error': error('UUID_CONFLICT')};
+    }
+    // 401/423 are the account's problem, not this expense's: keep it.
+    if (code == 401 || code == 423 || code == 403) {
+      return {'uuid': uuid, 'status': 'RETRY', 'error': error('HTTP_$code')};
+    }
+    return {'uuid': uuid, 'status': 'REJECTED', 'error': error('HTTP_$code')};
+  }
+
+  /// `GET /pos/expenses/{uuid}` — the server's current state, or null.
+  Future<Map<String, dynamic>?> fetchExpense(String uuid) async {
+    final response = await _dio.get(
+      '/pos/expenses/${Uri.encodeComponent(uuid)}',
+      options: Options(validateStatus: (c) => c != null && c < 500),
+    );
+    if (response.statusCode == 200 && response.data is Map) {
+      final data = Map<String, dynamic>.from(response.data as Map);
+      return data['expense'] is Map
+          ? Map<String, dynamic>.from(data['expense'] as Map)
+          : data;
+    }
+    return null;
+  }
+
   /// One cash session by code (includes the resolved Z linkage), or null on
   /// 404. GET /pos/cash-sessions/{code}.
   Future<Map<String, dynamic>?> fetchCashSession(String sessionCode) async {
@@ -2879,3 +3043,43 @@ class QueueItemTakenException implements Exception {
   String toString() => 'QueueItemTakenException(id=$queueItemId)';
 }
 
+
+
+/// Why the server refused a badge (docs/STAFF_ID_CONTRACT.md).
+class StaffBadgeException implements Exception {
+  /// l10n key: staff_badge_in_use / staff_badge_unknown_person /
+  /// staff_badge_denied / staff_badge_invalid / staff_badge_unsupported /
+  /// staff_badge_failed.
+  final String key;
+
+  /// Who holds the badge already (409).
+  final String? holderName;
+
+  const StaffBadgeException(this.key, {this.holderName});
+
+  factory StaffBadgeException.fromResponse(int? status, dynamic data) {
+    final map = data is Map ? data : const {};
+    switch (status) {
+      case 409:
+        return StaffBadgeException('staff_badge_in_use',
+            holderName: map['holderName']?.toString());
+      case 403:
+        return const StaffBadgeException('staff_badge_denied');
+      case 400:
+        return const StaffBadgeException('staff_badge_invalid');
+      case 404:
+        // Spring's own route 404 also carries an `error` ("Not Found"), so
+        // only STAFF_NOT_FOUND means the route exists.
+        return StaffBadgeException(map['error'] == 'STAFF_NOT_FOUND'
+            ? 'staff_badge_unknown_person'
+            : 'staff_badge_unsupported');
+      case 405:
+        return const StaffBadgeException('staff_badge_unsupported');
+      default:
+        return const StaffBadgeException('staff_badge_failed');
+    }
+  }
+
+  @override
+  String toString() => 'StaffBadgeException($key)';
+}

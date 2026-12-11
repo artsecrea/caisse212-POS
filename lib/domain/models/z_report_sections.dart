@@ -8,10 +8,19 @@ enum ZReportSection {
   salesByType('sales_by_type'),
   payments('payments'),
   cashMovements('cash_movements'),
+  expenses('expenses'),
   indicators('restaurant_indicators'),
   families('summary_by_family'),
   topArticles('top_articles'),
   byTag('summary_by_tag', optIn: true),
+  /// Sales by sales channel (Glovo, Jumia… vs direct). Prints only when the
+  /// period has at least one order on a channel.
+  byChannel('summary_by_channel'),
+  /// Sales by source (till, waiter, kiosk, platform). Prints only when
+  /// something came from elsewhere than the till itself.
+  bySource('summary_by_source'),
+  /// Sales by waiter. Prints only when an order of the period has a waiter.
+  byWaiter('summary_by_waiter'),
   liveStatuses('live_statuses'),
   cancellations('cancellations'),
   outstanding('outstanding_on_floor');
@@ -64,6 +73,7 @@ const Set<ZReportSection> kBriefXSections = {
   ZReportSection.general,
   ZReportSection.payments,
   ZReportSection.cashMovements,
+  ZReportSection.expenses,
 };
 
 /// Bands never printed on an X whatever the setting (see the printer).

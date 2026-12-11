@@ -247,6 +247,8 @@ class _OrderCard extends StatelessWidget {
                         Text(
                             [
                               where,
+                              if ((order.channel ?? '').isNotEmpty)
+                                order.channel!,
                               if ((order.reference ?? '').isNotEmpty)
                                 order.reference!,
                             ].join(' · '),

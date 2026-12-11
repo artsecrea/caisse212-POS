@@ -55,6 +55,7 @@ Map<String, dynamic> buildSessionDetails(
       'payIns': _r(summary.cashPaidIn),
       'payOuts': _r(summary.cashPaidOut),
       'cashRefunds': _r(summary.refundsCash),
+      'expenses': _r(summary.expensesTotal),
       if (variance != null) 'variance': _r(variance),
     },
   };

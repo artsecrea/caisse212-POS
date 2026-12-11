@@ -313,6 +313,11 @@ class AgendaResource {
 
   /// Null = shared across the tenant's shops (a stylist in two shops).
   final int? businessId;
+
+  /// The server's choice of agenda column (V214_12): the staff when the
+  /// business has active staff, else every resource; the rest sit behind a
+  /// toggle. Null from an older server.
+  final bool? defaultColumn;
   final Map<String, dynamic> raw;
 
   const AgendaResource({
@@ -324,6 +329,7 @@ class AgendaResource {
     this.capacity = 1,
     this.isActive = true,
     this.businessId,
+    this.defaultColumn,
     this.raw = const {},
   });
 
@@ -336,6 +342,7 @@ class AgendaResource {
     capacity: _int(j['capacity']) ?? 1,
     isActive: j['isActive'] as bool? ?? true,
     businessId: _int(j['businessId']),
+    defaultColumn: j['defaultColumn'] as bool?,
     raw: j,
   );
 

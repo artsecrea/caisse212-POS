@@ -9,6 +9,9 @@ import 'package:bcrypt/bcrypt.dart';
 import 'package:loggecrea/loggecrea.dart';
 import 'package:window_manager/window_manager.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/staff_id_provider.dart';
+import '../../services/staff_identity.dart';
+import '../widgets/staff_lock.dart' show StaffPinPad, staffAttemptGuardProvider;
 import '../../providers/admin_elevation_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../services/permission_service.dart';
@@ -75,6 +78,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   String? _appVersion;
   List<User> _availableUsers = [];
   String? _selectedUsername;
+
+  /// Staff PIN / badge sign-in shown instead of user + password (only when
+  /// the terminal has it switched on).
+  bool _pinMode = true;
 
   // ── Animations ─────────────────────────────────────────────────────────────
   late final AnimationController _entranceCtrl;
@@ -565,6 +572,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   /// Tenant, business or terminal deactivated in the back office: no sign-in
   /// until the server says it is active again (user ruling 2026-11-16). The
   /// subscription never locks; it only warns.
+  bool get _usePinLogin =>
+      _pinMode && ref.watch(staffIdSettingsProvider.select((s) => s.pinLogin));
+
   bool get _accountLocked => ref.read(accountBlockProvider) != null;
 
   Future<void> _handleLogin() async {
@@ -648,6 +658,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         return;
       }
 
+      await _completeLogin(user, viaMaster: viaMaster);
+    } catch (e) {
+      setState(() {
+        _errorMessage = errorText(e, AppLocalizations.of(context)!);
+        _isLoading = false;
+      });
+      _shakeCtrl.forward(from: 0);
+    }
+
+    setState(() => _isLoading = false);
+  }
+
+  /// Everything after the credentials check: Z gate, session, navigation.
+  /// [staff] is set when the sign-in was a PIN or a badge.
+  Future<void> _completeLogin(User user,
+      {required bool viaMaster, StaffIdentity? staff}) async {
+    final l10n = AppLocalizations.of(context)!;
+    final database = ref.read(databaseProvider);
       // Z gate. Decided here — after the password is verified but BEFORE any
       // state is set — so a login the Z rules refuse leaves the app cleanly
       // logged out. Inside the session try/catch below, currentUser would
@@ -657,6 +685,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
       ref.read(currentUserProvider.notifier).state =
           CurrentUser.fromUser(user);
+      // "Identify to work": whoever signs in is the first person on the till.
+      // Reset first — the same owner signing in again must not inherit the
+      // last shift's waiter.
+      ref.read(staffLockProvider.notifier).reset();
+      if (ref.read(staffIdSettingsProvider).lockMode) {
+        ref.read(staffLockProvider.notifier).signIn(
+            staff ?? StaffIdentity(kind: StaffKind.user, id: user.id, user: user),
+            ownerId: user.id);
+      }
       // New session — never inherit a prior user's admin-mode elevation. A
       // master-password sign-in starts elevated: every permission, under the
       // impersonated user's name.
@@ -787,15 +824,58 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             settings: const RouteSettings(name: '/main'),
             builder: (_) => const MainScreen()));
       }
-    } catch (e) {
-      setState(() {
-        _errorMessage = errorText(e, AppLocalizations.of(context)!);
-        _isLoading = false;
-      });
-      _shakeCtrl.forward(from: 0);
-    }
+  }
 
-    setState(() => _isLoading = false);
+  /// Sign-in by staff PIN or badge (docs/STAFF_ID_CONTRACT.md). Returns the
+  /// error to show under the pad, or null.
+  Future<String?> _handlePinLogin(String secret) async {
+    final l10n = AppLocalizations.of(context)!;
+    if (_accountLocked) return l10n.translate('account_locked_login');
+    final guard = ref.read(staffAttemptGuardProvider);
+    if (guard.remaining != null) return null;
+    if (masterPinAccepted(secret)) {
+      final user =
+          await ref.read(staffIdentityServiceProvider).masterSignInUser();
+      if (user != null) {
+        guard.success();
+        setState(() {
+          _isLoading = true;
+          _errorMessage = null;
+        });
+        try {
+          // Elevated and logged as a master sign-in by _completeLogin.
+          await _completeLogin(user,
+              viaMaster: true, staff: StaffIdentity.master(user));
+        } catch (e) {
+          if (mounted) setState(() => _errorMessage = errorText(e, l10n));
+        }
+        if (mounted) setState(() => _isLoading = false);
+        return null;
+      }
+    }
+    final who = await ref.read(staffIdentityServiceProvider).identify(secret,
+        allowPin: !ref.read(staffIdSettingsProvider).badgeOnly);
+    if (who == null) {
+      guard.failure();
+      _shakeCtrl.forward(from: 0);
+      return l10n.translate('staff_unknown');
+    }
+    guard.success();
+    // The till is opened by a user: a waiter works on someone's session.
+    if (who.isWaiter || who.user == null) {
+      return l10n.translate('staff_waiter_cannot_open');
+    }
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+    try {
+      await _completeLogin(who.user!, viaMaster: false, staff: who);
+    } catch (e) {
+      if (mounted) setState(() => _errorMessage = errorText(e, l10n));
+    }
+    if (mounted) setState(() => _isLoading = false);
+    return null;
   }
 
   Future<void> _performFullLogout(String message) async {
@@ -1110,6 +1190,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           const SessionExpiryNotice(),
           const SubscriptionNotice(),
 
+          // ── PIN / badge or password ───────────────────────────────────────
+          if (ref.watch(staffIdSettingsProvider.select((s) => s.pinLogin))) ...[
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.contactless_rounded),
+                    label: Text(l10n.translate('staff_pin_badge'))),
+                ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.password_rounded),
+                    label: Text(l10n.translate('password'))),
+              ],
+              selected: {_pinMode},
+              onSelectionChanged: (v) => setState(() {
+                _pinMode = v.first;
+                _errorMessage = null;
+              }),
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (!_usePinLogin) ...[
           // ── User selector ─────────────────────────────────────────────────
           _buildUserSelector(l10n),
 
@@ -1126,6 +1228,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
 
           const SizedBox(height: 16),
+          ],
 
           // ── Starting balance ──────────────────────────────────────────────
           // Pre-filled with '0.0' in the controller, so the hint is suppressed
@@ -1146,6 +1249,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             style: const TextStyle(fontSize: 16),
           ),
 
+          if (_usePinLogin) ...[
+            const SizedBox(height: 20),
+            Center(
+              child: AnimatedBuilder(
+                animation: _shakeAnim,
+                builder: (context, child) => Transform.translate(
+                  offset: Offset(_shakeAnim.value, 0),
+                  child: child,
+                ),
+                child: StaffPinPad(
+                  badgeOnly: ref.watch(
+                      staffIdSettingsProvider.select((s) => s.badgeOnly)),
+                  blockedFor: () =>
+                      ref.read(staffAttemptGuardProvider).remaining,
+                  onSubmit: _handlePinLogin,
+                ),
+              ),
+            ),
+          ],
+
           // ── Error banner ──────────────────────────────────────────────────
           if (_errorMessage != null) ...[
             const SizedBox(height: 16),
@@ -1162,6 +1285,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           const SizedBox(height: 28),
 
           // ── Login button ──────────────────────────────────────────────────
+          // (The pad's own OK signs in by PIN.)
+          if (!_usePinLogin)
           SizedBox(
             height: 60,
             child: ElevatedButton(

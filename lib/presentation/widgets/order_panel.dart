@@ -2,12 +2,15 @@ import 'cancelled_items_dialog.dart'
     show CancelledItemRows, CancelledSummaryRow;
 import 'exchange_settle_dialog.dart' show ExchangeBanner;
 import 'order_reference_dialog.dart';
+import 'sales_channel_picker.dart';
 import 'order_tag_widgets.dart' show OrderTagChips;
 import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
+import '../../providers/staff_id_provider.dart' show activeStaffLockProvider;
+import 'staff_lock.dart' show denyOrOfferSwitch;
 import '../../providers/order_provider.dart';
 import '../../providers/held_orders_provider.dart';
 import '../../domain/models/order_course.dart';
@@ -77,7 +80,14 @@ class OrderPanel extends ConsumerWidget {
     return true;
   }
 
-  void _showPermissionDenied(BuildContext context, WidgetRef ref) {
+  /// In "identify to work" mode the refusal offers to switch to someone who
+  /// holds [permission] (docs/STAFF_ID_CONTRACT.md).
+  void _showPermissionDenied(BuildContext context, WidgetRef ref,
+      [String? permission]) {
+    if (ref.read(activeStaffLockProvider) != null) {
+      unawaited(denyOrOfferSwitch(context, ref, permission));
+      return;
+    }
     final l10n = AppLocalizations.of(context)!;
     SnackBarHelper.showErrorSnackBar(
       context,
@@ -113,7 +123,7 @@ class OrderPanel extends ConsumerWidget {
     if (!ref
         .read(permissionServiceProvider)
         .hasPermission(Permissions.ordersCancel)) {
-      _showPermissionDenied(context, ref);
+      _showPermissionDenied(context, ref, Permissions.ordersCancel);
       return false;
     }
 
@@ -262,7 +272,7 @@ class OrderPanel extends ConsumerWidget {
     OrderItem item,
   ) async {
     if (!_canEditItem(ref, item, Permissions.ordersItemModify)) {
-      _showPermissionDenied(context, ref);
+      _showPermissionDenied(context, ref, Permissions.ordersItemModify);
       return;
     }
     final result = await showDialog<Map<String, dynamic>>(
@@ -619,6 +629,33 @@ class OrderPanel extends ConsumerWidget {
                         _ReferenceLine(
                           reference: currentOrder.reference,
                           onTap: () => showOrderReferenceDialog(context, ref),
+                        ),
+                      // Sales channel the ticket is priced on; tap to change.
+                      if (currentOrder.salesChannelName != null)
+                        InkWell(
+                          onTap: () => showSalesChannelPicker(context, ref),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.storefront,
+                                  size: 14,
+                                  color: Theme.of(context).colorScheme.primary),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  currentOrder.salesChannelName!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color:
+                                        Theme.of(context).colorScheme.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                     ],
                   ),
@@ -1055,7 +1092,8 @@ class OrderPanel extends ConsumerWidget {
                                       item,
                                       Permissions.ordersItemRemove,
                                     )) {
-                                      _showPermissionDenied(context, ref);
+                                      _showPermissionDenied(context, ref,
+                                          Permissions.ordersItemRemove);
                                       return false;
                                     }
                                     // Removing the last line of a saved order would leave
@@ -2090,7 +2128,7 @@ class OrderPanel extends ConsumerWidget {
     OrderItem item,
   ) {
     if (!_canEditItem(ref, item, Permissions.ordersItemModify)) {
-      _showPermissionDenied(context, ref);
+      _showPermissionDenied(context, ref, Permissions.ordersItemModify);
       return;
     }
     final TextEditingController controller = TextEditingController(

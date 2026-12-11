@@ -5,6 +5,7 @@ import '../../data/database/app_database.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/network_provider.dart';
 import '../../services/session_service.dart';
+import '../../services/cash_report_sections.dart';
 import '../../services/permission_service.dart';
 import '../../services/data_sync_service.dart';
 import '../../services/pending_operations_service.dart';
@@ -715,12 +716,18 @@ class _SessionsManagementScreenState extends ConsumerState<SessionsManagementScr
                   currencyFormatter.format(summary.totalPaid),
                   Colors.blue,
                 ),
+                if (summary.expenses.count > 0)
+                  _buildDetailRow(
+                    l10n.translate('expenses'),
+                    '-${currencyFormatter.format(summary.expensesTotal)}',
+                  ),
                 _buildDetailRow(
                   l10n.translate('expected_cash'),
                   currencyFormatter.format(summary.expectedCashAtEnd),
                   Colors.green,
                 ),
               ],
+              _SalesBreakdowns(sessionId: session.id),
             ],
           ),
         ),
@@ -877,6 +884,101 @@ class _SessionsManagementScreenState extends ConsumerState<SessionsManagementScr
             ),
         ],
       ),
+    );
+  }
+}
+
+
+/// The session's sales split by channel (Glovo, Jumia… then direct), by
+/// source (till, waiter…) and by waiter. Each block shows only when it has
+/// something to say, so a plain till shift shows none of them.
+class _SalesBreakdowns extends ConsumerWidget {
+  const _SalesBreakdowns({required this.sessionId});
+
+  final int sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final currency = ref.read(currencyFormatterProvider);
+    return FutureBuilder<CashReportSections>(
+      future: CashReportBuilder(ref.read(databaseProvider))
+          .build(sessionIds: [sessionId]),
+      builder: (context, snap) {
+        final data = snap.data;
+        if (data == null) return const SizedBox.shrink();
+        final c = data.byChannel;
+        final o = data.bySource;
+        final w = data.byWaiter;
+        if (c.isEmpty && o.isEmpty && w.isEmpty) return const SizedBox.shrink();
+        final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+        Widget row(String label, int orders, double amount, {bool bold = false}) =>
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text(label, style: TextStyle(color: muted))),
+                  Text('$orders', style: TextStyle(color: muted)),
+                  const SizedBox(width: 16),
+                  Text(
+                    currency.format(amount),
+                    style: TextStyle(
+                        fontWeight: bold ? FontWeight.w900 : FontWeight.bold),
+                  ),
+                ],
+              ),
+            );
+        List<Widget> block(String titleKey, List<Widget> rows) => [
+              const Divider(height: 24),
+              Text(
+                l10n.translate(titleKey),
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+              const SizedBox(height: 8),
+              ...rows,
+            ];
+        String sourceLabel(String key) => l10n.translate(switch (key) {
+              'POS' => 'source_pos',
+              'WAITER' => 'source_waiter',
+              'KIOSK' => 'source_kiosk',
+              _ => 'source_external',
+            });
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!c.isEmpty)
+              ...block('summary_by_channel', [
+                for (final r in c.rows) row(r.name, r.orderCount, r.amount),
+                row(l10n.translate('sales_channel_direct'), c.directOrderCount,
+                    c.directAmount),
+                const Divider(height: 16),
+                row(
+                    l10n.translate('sales_channel_total'),
+                    c.rows.fold<int>(0, (n, r) => n + r.orderCount),
+                    c.channelAmount,
+                    bold: true),
+              ]),
+            if (!o.isEmpty)
+              ...block('summary_by_source', [
+                for (final r in o.rows)
+                  row(sourceLabel(r.key), r.orderCount, r.amount),
+                const Divider(height: 16),
+                row(l10n.translate('total'), o.orderCount, o.amount,
+                    bold: true),
+              ]),
+            if (!w.isEmpty)
+              ...block('summary_by_waiter', [
+                for (final r in w.rows) row(r.name, r.orderCount, r.amount),
+                row(l10n.translate('report_no_waiter'), w.noWaiterOrderCount,
+                    w.noWaiterAmount),
+                const Divider(height: 16),
+                row(l10n.translate('report_waiters_total'), w.waiterOrderCount,
+                    w.waiterAmount,
+                    bold: true),
+              ]),
+          ],
+        );
+      },
     );
   }
 }

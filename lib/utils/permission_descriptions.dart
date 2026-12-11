@@ -212,6 +212,10 @@ const Map<String, PermissionDescription> kPermissionDescriptions = {
     titleKey: 'perm_pos_users_delete_title',
     subtitleKey: 'perm_pos_users_delete_subtitle',
   ),
+  'pos:staff:badge': PermissionDescription(
+    titleKey: 'perm_pos_staff_badge_title',
+    subtitleKey: 'perm_pos_staff_badge_subtitle',
+  ),
 
   // ── Notes ──────────────────────────────────────────────────────────────
   'pos:notes:view': PermissionDescription(
@@ -335,6 +339,24 @@ const Map<String, PermissionDescription> kPermissionDescriptions = {
   'pos:refunds:override': PermissionDescription(
     titleKey: 'perm_pos_refunds_override_title',
     subtitleKey: 'perm_pos_refunds_override_subtitle',
+  ),
+
+  // ── Expenses ───────────────────────────────────────────────────────────
+  'pos:expense:create': PermissionDescription(
+    titleKey: 'perm_pos_expense_create_title',
+    subtitleKey: 'perm_pos_expense_create_subtitle',
+  ),
+  'pos:expense:view': PermissionDescription(
+    titleKey: 'perm_pos_expense_view_title',
+    subtitleKey: 'perm_pos_expense_view_subtitle',
+  ),
+  'pos:expense:update': PermissionDescription(
+    titleKey: 'perm_pos_expense_update_title',
+    subtitleKey: 'perm_pos_expense_update_subtitle',
+  ),
+  'pos:expense:cancel': PermissionDescription(
+    titleKey: 'perm_pos_expense_cancel_title',
+    subtitleKey: 'perm_pos_expense_cancel_subtitle',
   ),
 
   // ── Z (shift) ──────────────────────────────────────────────────────────

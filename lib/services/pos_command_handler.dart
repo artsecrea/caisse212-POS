@@ -52,6 +52,19 @@ import 'subscription_store.dart';
 /// **Order tags**
 ///   { "type": "order_tags_updated" } — re-read GET /pos/order-tags
 ///
+/// **Expenses**
+///   { "type": "expense_categories_updated" } — re-read GET /pos/expense-categories
+///   { "type": "expense_updated", "uuid": "…", "version": 3 }
+///                                   — re-read GET /pos/expenses/{uuid} (a
+///                                     back-office cancel)
+///
+/// **Sales channels**
+///   { "type": "sales_channels_updated" } — re-read GET /pos/sales-channels
+///
+/// **Staff PIN / badge**
+///   { "type": "staff_updated" } — re-read GET /pos/users and /pos/waiters
+///   (PIN, badge or waiter→user link changed; docs/STAFF_ID_CONTRACT.md)
+///
 /// **Refund policy**
 ///   { "type": "refund_policy_updated" } — re-read GET /pos/refund-policy
 ///   aliases: sync_refund_policy
@@ -210,6 +223,29 @@ class PosCommandHandler {
       // The catalogue changed in the back office (create/rename/delete).
       case 'order_tags_updated':
         await _run('order_tags', () => _dataSyncService.syncOrderTagCatalogue());
+
+      // ── Sales channels ────────────────────────────────────────────────
+      case 'sales_channels_updated':
+        await _run('sales_channels',
+            () => _dataSyncService.syncSalesChannels());
+
+      // ── Staff PIN / badge ─────────────────────────────────────────────
+      case 'staff_updated':
+        await _run('staff', () async {
+          await _dataSyncService.syncUsersOnly();
+          await _dataSyncService.syncWaitersOnly();
+        });
+
+      // ── Expenses ──────────────────────────────────────────────────────
+      case 'expense_categories_updated':
+        await _run('expense_categories',
+            () => _dataSyncService.syncExpenseCategories());
+      case 'expense_updated':
+        final uuid = command['uuid']?.toString();
+        logDetails = uuid;
+        if (uuid != null && uuid.isNotEmpty) {
+          await _run('expense', () => _dataSyncService.refreshExpense(uuid));
+        }
 
       // ── Refund policy ─────────────────────────────────────────────────
       case 'refund_policy_updated':

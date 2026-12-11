@@ -130,6 +130,7 @@ class RemoteConfigService {
     'showCashDrawerButton': _flag((n, v) => n.setShowCashDrawerButton(v)),
     'showCancelOrderButton': _flag((n, v) => n.setShowCancelOrderButton(v)),
     'showTagsButton': _flag((n, v) => n.setShowTagsButton(v)),
+    'showExpenseButton': _flag((n, v) => n.setShowExpenseButton(v)),
     'showReserveButton': _flag((n, v) => n.setShowReserveButton(v)),
     'autoSyncOnline': _flag((n, v) => n.setAutoSyncOnline(v)),
     'bulkSyncSize': _Key(_int(1, 1000), (n, v) => n.setBulkSyncSize(v)),

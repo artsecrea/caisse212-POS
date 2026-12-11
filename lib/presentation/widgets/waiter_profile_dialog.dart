@@ -217,18 +217,14 @@ class _WaiterProfileDialogState extends ConsumerState<WaiterProfileDialog>
         endDate: w.end,
       );
 
-      // KPI math. `result.totalCount` is the SQL-side count after every
-      // filter the count phase ran (status/type/unpaid/etc. are all
-      // unused here, so it tracks `result.orders.length` for our window).
-      // We sum paid + owed off `result.orders` for the same reason — no
-      // pagination cutoff in play for the typical session size.
-      var paid = 0.0;
-      var owed = 0.0;
-      for (final o in result.orders) {
-        paid += o.totalPaid;
-        final due = o.total - o.totalPaid;
-        if (due > 0) owed += due;
-      }
+      // KPIs over the whole window in SQL — not off the 200-order page, and
+      // without cancelled orders — with the orders screen's money.
+      final totals = await repo.waiterTotals(
+        widget.waiterId,
+        sessionId: w.sessionId,
+        startDate: w.start,
+        endDate: w.end,
+      );
 
       // Ticket-level paid history. Pull tickets for the orders we just
       // loaded so we can show per-payment rows (a single order may have
@@ -251,9 +247,9 @@ class _WaiterProfileDialogState extends ConsumerState<WaiterProfileDialog>
       if (!mounted) return;
       setState(() {
         _orders = result.orders;
-        _ordersCount = result.totalCount;
-        _totalPaid = paid;
-        _totalOwed = owed;
+        _ordersCount = totals.orders;
+        _totalPaid = totals.paid;
+        _totalOwed = totals.owed;
         _paidTicketsForWindow = tickets;
         _sessionLabel = label;
         _isLoading = false;

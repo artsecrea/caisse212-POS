@@ -318,6 +318,7 @@ Future<bool> _settleUnpaidAsCash(
             customerPhone: o.customerPhone,
             deliveryAddress: o.order.address,
             reference: o.order.reference,
+            salesChannelName: o.order.salesChannelName,
             tableName: o.tableName,
             numberOfPersons: o.order.persons,
           );
@@ -933,6 +934,9 @@ Future<CloseSessionResult> showCloseSessionDialog({
           if (summary.refundsCash > 0)
             line(l10n.translate('refunds_cash_out'),
                 '-${money(summary.refundsCash)}'),
+          if (summary.expensesTotal > 0)
+            line('${l10n.translate('expenses')} (${summary.expenses.count})',
+                '-${money(summary.expensesTotal)}'),
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),

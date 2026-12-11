@@ -1,4 +1,5 @@
 
+import 'staff_lock.dart' show requestPermissionOrSwitch;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:drift/drift.dart' show Value;
 import 'dart:math' as math;
@@ -6,6 +7,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/database/app_database.dart';
+import '../../providers/sales_channel_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/order_provider.dart';
@@ -16,6 +18,7 @@ import '../../utils/responsive_utils.dart';
 import '../../utils/snackbar_helper.dart';
 import '../../utils/app_localizations.dart';
 import '../../services/activity_log_service.dart';
+import '../../services/sales_channel_pricing.dart';
 import '../../services/permission_service.dart';
 import '../../utils/order_permissions.dart';
 import '../../utils/zero_price_tva.dart';
@@ -230,17 +233,8 @@ Future<void> _createProductFromGrid(
   // already-saved order, and the cashier is told why rather than left
   // wondering where their item went.
   if (canAddItemToCurrentOrder(ref)) {
-    ref.read(orderProvider.notifier).addItem(
-          OrderItem(
-            productId: product.id,
-            productName: product.name,
-            finalPrice: product.finalPrice,
-            quantity: 1,
-            tva: product.tvaAmount,
-            discount: product.discountAmount,
-            imageUrl: product.imageUrl,
-          ),
-        );
+    ref.read(orderProvider.notifier).addItem(productLineOnChannel(
+        product, ref.read(currentSalesChannelProvider)));
   } else {
     SnackBarHelper.error(
       context,
@@ -520,7 +514,7 @@ class _ProductCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final showImages = ref.watch(showProductImagesProvider);
-    final componentsDataAsync = ref.watch(productComponentsProvider(product.id));
+    final componentsDataAsync = ref.watch(pricedProductComponentsProvider(product.id));
     final showFavStar = ref.watch(settingsProvider.select((s) => s.showFavoritesCategory));
     final isFavorite = ref.watch(favoriteProductsProvider.select((s) => s.contains(product.id)));
 
@@ -778,10 +772,17 @@ class _ProductCard extends ConsumerWidget {
     );
   }
 
+  /// The tile price on the open ticket's sales channel (house price without
+  /// one).
+  double _channelPrice(WidgetRef ref) => channelUnitPrice(
+      ref.watch(currentSalesChannelProvider),
+      productId: product.id,
+      base: product.finalPrice);
+
   Widget _buildWithImage(BuildContext context, WidgetRef ref,
       double nameFontSize, double priceFontSize, double cardPadding) {
     final currencyFormatter = ref.watch(currencyFormatterProvider);
-    final componentsDataAsync = ref.watch(productComponentsProvider(product.id));
+    final componentsDataAsync = ref.watch(pricedProductComponentsProvider(product.id));
     final cardColor = _parseColor(product.color);
     final textColor = _textColorFor(cardColor);
     final hasImage = product.imageUrl != null && product.imageUrl!.isNotEmpty;
@@ -789,7 +790,7 @@ class _ProductCard extends ConsumerWidget {
     return componentsDataAsync.when(
       data: (componentsData) {
         // Calculate display price: base price + (default component prices × default quantities)
-        double displayPrice = product.finalPrice;
+        double displayPrice = _channelPrice(ref);
         for (var componentData in componentsData) {
           final defaultQuantity = componentData['defaultQuantity'] as int? ?? 0;
           final defaultPrice = componentData['defaultPrice'] as double? ?? 0.0;
@@ -1000,7 +1001,7 @@ class _ProductCard extends ConsumerWidget {
               ),
             ),
             Text(
-              currencyFormatter.format(product.finalPrice),
+              currencyFormatter.format(_channelPrice(ref)),
               style: TextStyle(
                 color: cardColor != null
                     ? textColor.withValues(alpha: 0.85)
@@ -1019,7 +1020,7 @@ class _ProductCard extends ConsumerWidget {
 
   Widget _buildCompact(BuildContext context, WidgetRef ref,
       double nameFontSize, double priceFontSize, double cardPadding) {
-    final componentsDataAsync = ref.watch(productComponentsProvider(product.id));
+    final componentsDataAsync = ref.watch(pricedProductComponentsProvider(product.id));
     final currencyFormatter = ref.watch(currencyFormatterProvider);
     final cardColor = _parseColor(product.color);
     final textColor = _textColorFor(cardColor);
@@ -1027,7 +1028,7 @@ class _ProductCard extends ConsumerWidget {
     return componentsDataAsync.when(
       data: (componentsData) {
         // Calculate display price: base price + (default component prices × default quantities)
-        double displayPrice = product.finalPrice;
+        double displayPrice = _channelPrice(ref);
         for (var componentData in componentsData) {
           final defaultQuantity = componentData['defaultQuantity'] as int? ?? 0;
           final defaultPrice = componentData['defaultPrice'] as double? ?? 0.0;
@@ -1094,7 +1095,7 @@ class _ProductCard extends ConsumerWidget {
               ),
             ),
             Text(
-              currencyFormatter.format(product.finalPrice),
+              currencyFormatter.format(_channelPrice(ref)),
               style: TextStyle(
                 color: cardColor != null
                     ? textColor.withValues(alpha: 0.85)
@@ -1133,7 +1134,10 @@ class _ProductCard extends ConsumerWidget {
     // It outranks the variant price the dialog also returns: the cashier typed
     // over whatever was in the field, variant price included.
     final priceOverride = (modifications['priceOverride'] as num?)?.toDouble();
-    final basePrice = variantPrice ?? product.finalPrice;
+    // The dialog already returns the variant on the ticket's channel.
+    final basePrice = variantPrice ??
+        channelUnitPrice(ref.read(currentSalesChannelProvider),
+            productId: product.id, base: product.finalPrice);
     final unitPrice = priceOverride != null && priceOverride >= 0
         ? priceOverride
         : basePrice;
@@ -1151,7 +1155,11 @@ class _ProductCard extends ConsumerWidget {
       components: components,
       tva: lineUnitTva(
         catalogPrice: basePrice,
-        catalogTva: variantTva ?? product.tvaAmount,
+        catalogTva: variantTva ??
+            scaledTva(
+                base: product.finalPrice,
+                baseTva: product.tvaAmount,
+                price: basePrice),
         unitPrice: unitPrice,
         zeroPriceRate: ref.read(settingsProvider).zeroPriceTvaRate,
       ),
@@ -1211,13 +1219,11 @@ class _ProductCard extends ConsumerWidget {
   Future<void> _confirmToggleAvailability(
       BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
-    if (!ref
-        .read(permissionServiceProvider)
-        .hasPermission(Permissions.productsModify)) {
-      SnackBarHelper.showErrorSnackBar(
-          context, ref, l10n.translate('no_permission'));
+    if (!await requestPermissionOrSwitch(
+        context, ref, Permissions.productsModify)) {
       return;
     }
+    if (!context.mounted) return;
 
     final makeUnavailable = product.isAvailable;
     final ok = await showDialog<bool>(

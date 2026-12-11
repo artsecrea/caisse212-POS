@@ -112,6 +112,12 @@ class SyncJobService {
       if (movementsSynced > 0) {
         _logger.info('Synced $movementsSynced cash movements');
       }
+      // Expenses ride their session (sessionCode), so after the sessions.
+      final expensesSynced =
+          await _syncService.syncExpensesBulk(batchSize: bulkSize);
+      if (expensesSynced > 0) {
+        _logger.info('Synced $expensesSynced expenses');
+      }
       final notified = await _syncService.syncPendingNotifications();
       if (notified > 0) {
         _logger.info('Delivered $notified queued notifications');
@@ -205,6 +211,7 @@ class SyncJobService {
       // Sessions before orders before tickets (referential order).
       await _syncService.syncSessionsBulk(batchSize: bulkSize);
       await _syncService.syncCashMovementsBulk(batchSize: bulkSize);
+      await _syncService.syncExpensesBulk(batchSize: bulkSize);
       await _syncService.syncPendingNotifications();
       await _syncService.syncOrdersBulk(batchSize: bulkSize);
       await _syncService.syncTicketsBulk(batchSize: bulkSize);

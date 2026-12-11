@@ -70,6 +70,12 @@ class Orders extends Table {
   /// order syncs.
   TextColumn get reservationCode => text().nullable()();
 
+  /// Sales channel (schema v69) the order was priced on, and its name at
+  /// sale time. The name is a snapshot: the channel row may be deleted later
+  /// and old receipts must still say "Glovo". Null = direct / house prices.
+  IntColumn get salesChannelId => integer().nullable()();
+  TextColumn get salesChannelName => text().nullable()();
+
   /// What the server said about that link: LINKED, ALREADY_LINKED (another
   /// order holds the reservation, so this may be a duplicate sale) or
   /// NOT_FOUND. Null until a push reports it.

@@ -299,6 +299,7 @@ class _WaiterSettlementDialogState
             customerPhone: o.customerPhone,
             deliveryAddress: o.order.address,
             reference: o.order.reference,
+            salesChannelName: o.order.salesChannelName,
             tableName: o.tableName,
             numberOfPersons: o.order.persons,
           );

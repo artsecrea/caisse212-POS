@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database/app_database.dart';
+import '../providers/staff_id_provider.dart';
+import '../presentation/widgets/staff_lock.dart' show showStaffIdentifyDialog;
 import '../providers/admin_elevation_provider.dart';
 import '../providers/database_providers.dart';
 import '../providers/user_provider.dart';
@@ -195,6 +197,9 @@ Future<AdminElevation?> showAdminCredentialDialog(
   }
   int? selectedUserId =
       admins.length == 1 ? admins.first.id : null;
+  final staffSettings = ref.read(staffIdSettingsProvider);
+  final staffPinAccepted =
+      staffSettings.anyEnabled && staffSettings.approvalsAcceptPin;
 
   if (!context.mounted) return null;
   await showDialog<void>(
@@ -355,6 +360,49 @@ Future<AdminElevation?> showAdminCredentialDialog(
                     ),
                     onSubmitted: (_) => trySubmit(),
                   ),
+                  // Staff PIN / badge instead of user + password
+                  // (docs/STAFF_ID_CONTRACT.md) — the manager taps their card.
+                  if (staffPinAccepted) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.contactless_rounded),
+                        label: Text(l10n.translate('staff_use_pin_badge')),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                final who = await showStaffIdentifyDialog(
+                                    ctx, ref,
+                                    title: title ?? l10n.translate('admin_mode'));
+                                if (who == null) return;
+                                final u = who.user;
+                                final ok = u != null &&
+                                    (required.isEmpty
+                                        ? u.type
+                                                .toLowerCase()
+                                                .replaceAll('pos_', '') ==
+                                            'admin'
+                                        : required.every(
+                                            (p) => userHasPermission(u, p)));
+                                if (!ok) {
+                                  if (ctx.mounted) {
+                                    setLocal(() => errorMessage = l10n
+                                        .translate('staff_not_allowed'));
+                                  }
+                                  return;
+                                }
+                                // A master PIN is logged by identifyStaff.
+                                result = AdminElevation(
+                                    adminId: u.id,
+                                    adminUsername: u.username,
+                                    viaMasterPassword: who.viaMaster);
+                                FocusManager.instance.primaryFocus?.unfocus();
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                              },
+                      ),
+                    ),
+                  ],
                   if (errorMessage != null) ...[
                     const SizedBox(height: 12),
                     Text(errorMessage!,

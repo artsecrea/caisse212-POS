@@ -298,7 +298,27 @@ void main() {
       // Product preparation time (v67).
       await db.customStatement(
           'SELECT preparing_duration FROM products LIMIT 0');
-      expect(db.schemaVersion, 67);
+      // Expenses and their category cache (v68).
+      await db.customStatement(
+          'SELECT uuid, version, status, sync_state FROM expenses LIMIT 0');
+      await db.customStatement(
+          'SELECT id, name, active FROM expense_categories LIMIT 0');
+      // Sales channels and the channel snapshot on an order (v69).
+      await db.customStatement(
+          'SELECT id, code, adjust_mode, rounding_step, adjust_modifiers '
+          'FROM sales_channels LIMIT 0');
+      await db.customStatement(
+          'SELECT channel_id, product_id, variant_id, price '
+          'FROM sales_channel_prices LIMIT 0');
+      await db.customStatement(
+          'SELECT sales_channel_id, sales_channel_name FROM orders LIMIT 0');
+      // Staff PIN / badge and the waiter's linked user (v71).
+      await db.customStatement(
+          'SELECT staff_pin, staff_badge FROM users LIMIT 0');
+      await db.customStatement(
+          'SELECT staff_pin, staff_badge, user_id '
+          'FROM waiters LIMIT 0');
+      expect(db.schemaVersion, 71);
     });
   });
 }

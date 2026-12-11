@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/order_provider.dart';
+import '../providers/staff_id_provider.dart'
+    show activeStaffLockProvider, currentStaffProvider;
+import '../presentation/widgets/staff_lock.dart' show denyOrOfferSwitch;
 import '../services/permission_service.dart';
 import 'app_localizations.dart';
 import 'snackbar_helper.dart';
@@ -22,6 +25,11 @@ import 'snackbar_helper.dart';
 /// from a broken till, and `enableSnackBars` is off by default.
 bool ensureCanAddItemToOrder(BuildContext context, WidgetRef ref) {
   if (canAddItemToCurrentOrder(ref)) return true;
+  // "Identify to work": offer the switch; the cashier taps again after.
+  if (ref.read(activeStaffLockProvider) != null) {
+    denyOrOfferSwitch(context, ref, Permissions.ordersItemAdd);
+    return false;
+  }
   SnackBarHelper.error(
     context,
     AppLocalizations.of(context)!.translate('no_permission'),
@@ -63,11 +71,18 @@ bool isWaiterRaisedOrder(String? source) =>
 /// explicit [Permissions.ordersWaiterUpdate] grant.
 ///
 /// Anything the cashier raised themselves, and any unsaved cart, is
-/// unaffected: this only ever narrows access to *someone else's* order.
+/// unaffected: this only ever narrows access to *someone else's* order. The
+/// waiter who owns the order, identified at the till by PIN or badge, may
+/// always edit it — their next round goes on their own table.
 bool canEditWaiterOrder(WidgetRef ref) {
   final order = ref.read(orderProvider);
   if (order.orderId == null) return true;
   if (!isWaiterRaisedOrder(order.source)) return true;
+  // No waiter on it (a waiter identified with "orders in their name" off):
+  // nobody's order to protect.
+  if (order.waiterId == null) return true;
+  final who = ref.read(currentStaffProvider);
+  if (who != null && who.isWaiter && who.id == order.waiterId) return true;
   return ref
       .read(permissionServiceProvider)
       .hasPermission(Permissions.ordersWaiterUpdate);

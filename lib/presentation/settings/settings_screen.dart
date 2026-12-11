@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import '../../providers/staff_id_provider.dart';
+import 'staff_id_settings_section.dart';
 import '../../providers/settings_provider.dart';
 import '../../providers/server_provider.dart';
 import '../../providers/database_providers.dart';
@@ -102,6 +104,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
+  /// An admin account, or anyone in admin mode (the AppBar chip or the
+  /// master password). Checking the account type alone hid every admin tab
+  /// from an elevated cashier even though all their permission checks pass.
+  bool _isAdmin() {
+    if (ref.watch(adminElevationProvider) != null) return true;
+    // Whoever identified at the till in "identify to work" mode.
+    final type = ref.watch(effectiveUserProvider)?.type.toLowerCase() ?? '';
+    return type.replaceAll('pos_', '') == 'admin';
+  }
+
   List<NavItem> _getNavItems(AppLocalizations l10n, {required bool isAdmin}) => [
     NavItem(icon: Icons.palette, label: l10n.translate('appearance')),
     NavItem(icon: Icons.display_settings, label: l10n.translate('display')),
@@ -127,6 +139,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       NavItem(
           icon: Icons.restaurant_menu,
           label: l10n.translate('kitchen_rules')),
+    if (isAdmin)
+      NavItem(
+          icon: Icons.contactless_rounded,
+          label: l10n.translate('staff_id_settings')),
   ];
 
   @override
@@ -134,8 +150,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final settings = ref.watch(settingsProvider);
     final settingsNotifier = ref.read(settingsProvider.notifier);
     final l10n = AppLocalizations.of(context)!;
-    final currentUser = ref.watch(currentUserProvider);
-    final isAdmin = currentUser?.type.toLowerCase() == 'admin';
+    final isAdmin = _isAdmin();
     // `pos:settings:view` gets you in (top_bar gates the menu entry on it);
     // `pos:settings:update` is what lets you change anything. Enforced once
     // here rather than on ~200 individual controls — a single AbsorbPointer
@@ -442,6 +457,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             settings, settingsNotifier, context);
       case 14:
         return _buildKitchenRulesContent(settings, settingsNotifier, context);
+      case 15:
+        return const StaffIdSettingsSection();
       default:
         return const SizedBox.shrink();
     }
@@ -1445,7 +1462,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 24),
         // Fiscal, so admin only — a cashier must not be able to zero it.
-        if (ref.watch(currentUserProvider)?.type.toLowerCase() == 'admin') ...[
+        if (_isAdmin()) ...[
           _ZeroPriceTvaField(
             rate: settings.zeroPriceTvaRate,
             onChanged: notifier.setZeroPriceTvaRate,
@@ -1592,8 +1609,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
           ),
         ),
-        if (ref.watch(currentUserProvider)?.type.toLowerCase() == 'admin' ||
-            ref.watch(adminElevationProvider) != null) ...[
+        if (_isAdmin()) ...[
           const SizedBox(height: 12),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -1802,6 +1818,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'refund': (icon: Icons.assignment_return, titleKey: 'refund_button', subtitleKey: 'refund_button_hint', visible: settings.showRefundButton, setVisible: notifier.setShowRefundButton),
       'tags': (icon: Icons.label_outline, titleKey: 'tags_button', subtitleKey: 'tags_button_hint', visible: settings.showTagsButton, setVisible: notifier.setShowTagsButton),
       'reserve': (icon: Icons.event_available, titleKey: 'reserve_button', subtitleKey: 'reserve_button_hint', visible: settings.showReserveButton, setVisible: notifier.setShowReserveButton),
+      // Same gate main_screen uses to render it.
+      if (ref.watch(permissionServiceProvider).hasPermission(Permissions.expenseCreate))
+        'expense': (icon: Icons.outbound_outlined, titleKey: 'expense_button', subtitleKey: 'expense_button_hint', visible: settings.showExpenseButton, setVisible: notifier.setShowExpenseButton),
       'cashDrawer': (icon: Icons.point_of_sale, titleKey: 'cash_drawer_button', subtitleKey: 'open_cash_drawer', visible: settings.showCashDrawerButton, setVisible: notifier.setShowCashDrawerButton),
       'dailySummary': (icon: Icons.summarize, titleKey: 'daily_summary_button', subtitleKey: 'daily_report', visible: settings.showDailySummaryButton, setVisible: notifier.setShowDailySummaryButton),
       // Tip button toggle intentionally hidden — same reasoning as the
@@ -3696,8 +3715,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     BuildContext context,
   ) {
     final l10n = AppLocalizations.of(context)!;
-    final isAdmin =
-        ref.watch(currentUserProvider)?.type.toLowerCase() == 'admin';
+    final isAdmin = _isAdmin();
     final portController = _portController;
     final passwordController = _serverPasswordController;
 

@@ -1969,22 +1969,34 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
       double totalCash = 0.0;
       double cancelledAmount = 0.0;
 
+      // The order's own discount % comes off every line, as on the orders
+      // screen and the receipt (`getOrderTotals`).
+      double afterOrderDiscount(Order order, double amount) =>
+          amount * (1 - order.discountPercentage / 100);
+
       for (final order in cancelledOrders) {
+        var lines = 0.0;
         for (final p in productsByOrderId[order.id] ?? const <OrderProduct>[]) {
-          cancelledAmount +=
-              _waiterLineTotal(p, componentsByOpId[p.id] ?? const []);
+          lines += _waiterLineTotal(p, componentsByOpId[p.id] ?? const []);
         }
+        cancelledAmount += afterOrderDiscount(order, lines);
       }
 
       for (final order in waiterOrders) {
+        var lines = 0.0;
+        var paidLines = 0.0;
         for (final p in productsByOrderId[order.id] ?? const <OrderProduct>[]) {
           final item = _waiterLineTotal(p, componentsByOpId[p.id] ?? const []);
-          expectedCash += item;
+          lines += item;
           if (p.ticketId != null) {
             final ticket = ticketsMap[p.ticketId];
-            if (ticket != null && !ticket.isCancelled) totalCash += item;
+            if (ticket != null && ticket.isPaid && !ticket.isCancelled) {
+              paidLines += item;
+            }
           }
         }
+        expectedCash += afterOrderDiscount(order, lines);
+        totalCash += afterOrderDiscount(order, paidLines);
       }
 
       // Cashier setting — when off, zero out the financial fields so the
@@ -4850,6 +4862,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
           ? null
           : '${(waiter as Waiter).firstName} ${waiter.lastName ?? ''}'.trim(),
       externalOrderCode: order.externalOrderCode,
+      salesChannelName: order.salesChannelName,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
     );

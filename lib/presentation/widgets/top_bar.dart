@@ -27,6 +27,8 @@ import 'settings_lock_dialog.dart';
 import '../profile/profile_dialog.dart';
 import '../../providers/held_orders_provider.dart';
 import 'admin_mode_chip.dart';
+import 'staff_lock.dart' show StaffChip;
+import '../../providers/staff_id_provider.dart' show staffLockProvider;
 import 'calculator_dialog.dart';
 // DISABLED-FOR-NOW: restore alongside the commented menu items below.
 // import 'cash_movement_dialog.dart';
@@ -844,6 +846,7 @@ class _TopBarState extends ConsumerState<TopBar> {
     ref.read(currentSessionProvider.notifier).state = null;
     // Drop any admin-mode elevation so it doesn't survive a user swap.
     ref.read(adminElevationProvider.notifier).state = null;
+    ref.read(staffLockProvider.notifier).reset();
     // Clear current order state
     ref.read(orderProvider.notifier).clearOrder();
     if (mounted) {
@@ -1300,6 +1303,8 @@ class _TopBarState extends ConsumerState<TopBar> {
                       const SizedBox(width: 8),
                     ],
                   ],
+                  // Who is working the till ("identify to work" mode).
+                  const StaffChip(),
                   // Admin-mode elevation chip (auto-hides for admins).
                   const AdminModeChip(),
                   // User profile — avatar-only on very compact

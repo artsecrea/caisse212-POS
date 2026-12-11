@@ -42,6 +42,10 @@ class SocketOrderModel {
 
   /// A delivery platform's own order code (Glovo…), for the pass.
   final String? externalOrderCode;
+
+  /// The sales channel the order was priced on (Glovo, Jumia…), as the
+  /// order's own snapshot — the courier's brand tells the pass which bag.
+  final String? salesChannelName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -66,6 +70,7 @@ class SocketOrderModel {
     this.source,
     this.waiterName,
     this.externalOrderCode,
+    this.salesChannelName,
     this.createdAt,
     this.updatedAt,
   });
@@ -94,6 +99,8 @@ class SocketOrderModel {
       if ((waiterName ?? '').isNotEmpty) 'waiterName': waiterName,
       if ((externalOrderCode ?? '').isNotEmpty)
         'externalOrderCode': externalOrderCode,
+      if ((salesChannelName ?? '').isNotEmpty)
+        'salesChannelName': salesChannelName,
     };
   }
 
@@ -128,6 +135,7 @@ class SocketOrderModel {
           .toList(),
       note: json['note'] as String?,
       cancellationReason: json['cancellationReason'] as String?,
+      salesChannelName: json['salesChannelName'] as String?,
     );
   }
 
