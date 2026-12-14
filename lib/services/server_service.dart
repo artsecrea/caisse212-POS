@@ -18,6 +18,7 @@ import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 import '../data/database/app_database.dart';
 import '../domain/models/component_rules.dart' show decodeVisibleWhen;
 import '../domain/models/line_payment.dart';
+import '../domain/models/a_suivre.dart';
 import '../domain/models/order_course.dart';
 import '../domain/models/socket_models.dart';
 import '../providers/database_providers.dart';
@@ -329,6 +330,8 @@ class ServerService {
         'timestamp': DateTime.now().toIso8601String(),
         'port': _port,
         'coursesEnabled': _ref.read(settingsProvider).coursesEnabled,
+        // The alternative to courses: lines may carry `toFollow: true`.
+        'aSuivreEnabled': _ref.read(settingsProvider).aSuivreEnabled,
         // Lets a client show or hide its own call-related UI, and makes a
         // "nothing rings" report answerable from one curl.
         'waiterCallsEnabled': _ref.read(settingsProvider).waiterCallEnabled,
@@ -3403,6 +3406,8 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
             unitaryTva: drift.Value(unitTva),
             note: drift.Value(productNote),
             courseNo: drift.Value(productCourse),
+            // Optional `toFollow: true` from a client: hold the line for a Suite.
+            toFollow: drift.Value(productJson['toFollow'] == true),
             state: drift.Value(state),
             zDay: drift.Value(zDay),
           ),
@@ -4493,6 +4498,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
           unitaryTva: drift.Value(unitTva),
           note: drift.Value(productNote),
           courseNo: drift.Value(productCourse),
+          toFollow: drift.Value(json['toFollow'] == true),
           state: const drift.Value('PENDING'),
           zDay: drift.Value(addZDay),
         ),
@@ -4678,6 +4684,15 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
               lp.id: lp.preparingDuration,
           };
     final coursesOn = _ref.read(settingsProvider).coursesEnabled;
+    // "À suivre": a line still waiting for its Suite is either kept off the
+    // board (hold mode) or shown flagged so the cook preps but does not fire.
+    final followSettings = _ref.read(settingsProvider);
+    bool waitingForSuite(OrderProduct op) =>
+        followSettings.aSuivreEnabled &&
+        op.toFollow &&
+        op.followReleasedAt == null &&
+        op.ticketId == null;
+    final holdFollow = holdsUntilSuite(followSettings);
     String? matchingStation(Iterable<int> ids) {
       for (final id in ids) {
         final n = stationsMap[id]?.name as String?;
@@ -4697,6 +4712,8 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
     for (final orderProduct in orderProducts) {
       final product = productsMap[orderProduct.productId];
       if (product == null) continue;
+      final waiting = waitingForSuite(orderProduct);
+      if (waiting && holdFollow) continue;
 
       // Build the product's full station set: primary stationId + extra (join) stations.
       final stationIds = <int>{
@@ -4752,6 +4769,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
                 preparingAt: orderProduct.preparingAt,
                 doneAt: kitchenDoneAt(orderProduct),
                 prepMinutes: linkedPrep[lp],
+                toFollow: waiting,
               ));
             }
           }
@@ -4826,6 +4844,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
         doneAt: kitchenDoneAt(orderProduct),
         prepMinutes: product.preparingDuration as int?,
         removedComponents: removed,
+        toFollow: waiting,
       ));
     }
 
@@ -4863,6 +4882,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
           : '${(waiter as Waiter).firstName} ${waiter.lastName ?? ''}'.trim(),
       externalOrderCode: order.externalOrderCode,
       salesChannelName: order.salesChannelName,
+      reclaimedAt: order.reclaimedAt,
       createdAt: order.createdAt,
       updatedAt: order.updatedAt,
     );

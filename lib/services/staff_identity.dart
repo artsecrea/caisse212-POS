@@ -74,6 +74,11 @@ class StaffIdentityService {
 
   StaffIdentityService(this._db);
 
+  /// Every user of the till, by name — the "use a password" picker.
+  Future<List<User>> allUsers() => (_db.select(_db.users)
+        ..orderBy([(u) => OrderingTerm(expression: u.firstName)]))
+      .get();
+
   Future<User?> userById(int id) =>
       (_db.select(_db.users)..where((u) => u.id.equals(id))).getSingleOrNull();
 

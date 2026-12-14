@@ -46,6 +46,10 @@ class SocketOrderModel {
   /// The sales channel the order was priced on (Glovo, Jumia…), as the
   /// order's own snapshot — the courier's brand tells the pass which bag.
   final String? salesChannelName;
+
+  /// Last "Réclame" on the order: the table is chasing it. The KDS flashes
+  /// the ticket and alerts again on each new value.
+  final DateTime? reclaimedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -71,6 +75,7 @@ class SocketOrderModel {
     this.waiterName,
     this.externalOrderCode,
     this.salesChannelName,
+    this.reclaimedAt,
     this.createdAt,
     this.updatedAt,
   });
@@ -101,6 +106,7 @@ class SocketOrderModel {
         'externalOrderCode': externalOrderCode,
       if ((salesChannelName ?? '').isNotEmpty)
         'salesChannelName': salesChannelName,
+      if (reclaimedAt != null) 'reclaimedAt': reclaimedAt!.toIso8601String(),
     };
   }
 
@@ -189,6 +195,10 @@ class SocketOrderProductModel {
   /// as options to make; it now shows nothing, the new one "NO onion".
   final List<String> removedComponents;
 
+  /// "À suivre", sent flagged: the kitchen sees the line but must not start
+  /// it before the Suite. Omitted from the JSON when false.
+  final bool toFollow;
+
   SocketOrderProductModel({
     required this.id,
     required this.productId,
@@ -212,6 +222,7 @@ class SocketOrderProductModel {
     this.doneAt,
     this.prepMinutes,
     this.removedComponents = const [],
+    this.toFollow = false,
   });
 
   Map<String, dynamic> toJson() {
@@ -239,6 +250,7 @@ class SocketOrderProductModel {
       if (doneAt != null) 'doneAt': doneAt!.toIso8601String(),
       if (prepMinutes != null) 'prepMinutes': prepMinutes,
       if (removedComponents.isNotEmpty) 'removedComponents': removedComponents,
+      if (toFollow) 'toFollow': true,
     };
   }
 
@@ -272,6 +284,7 @@ class SocketOrderProductModel {
               ?.map((e) => e.toString())
               .toList() ??
           const [],
+      toFollow: json['toFollow'] == true,
     );
   }
 }

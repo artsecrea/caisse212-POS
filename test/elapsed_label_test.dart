@@ -80,6 +80,29 @@ void main() {
     });
   });
 
+  group('French stays short', () {
+    // timeago's own FrShortMessages is prose ("il y a moins d'une minute"):
+    // on a saved order it crushed the product name and covered the price and
+    // note button of every line already sent to the kitchen.
+    String fr(Duration d) => at(d, locale: 'fr');
+
+    test('reads like the English short form', () {
+      expect(fr(const Duration(seconds: 10)), '<1 min');
+      expect(fr(const Duration(minutes: 1)), '1 min');
+      expect(fr(const Duration(minutes: 5)), '5 min');
+      expect(fr(const Duration(minutes: 50)), '~1 h');
+      expect(fr(const Duration(hours: 2)), '2 h');
+    });
+
+    test('never carries the "il y a" prefix', () {
+      for (final m in [0, 1, 5, 30, 59, 120, 500]) {
+        final label = fr(Duration(minutes: m));
+        expect(label, isNot(contains('il y a')));
+        expect(label.length, lessThanOrEqualTo(6), reason: '"$label"');
+      }
+    });
+  });
+
   group('the app languages all render', () {
     test('each returns something, and the cap is language-independent', () {
       for (final locale in ['en', 'fr', 'ar', 'es']) {

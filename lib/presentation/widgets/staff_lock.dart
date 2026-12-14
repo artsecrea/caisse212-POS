@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/database/app_database.dart' show User;
 import '../../providers/admin_elevation_provider.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/order_provider.dart';
@@ -14,7 +15,9 @@ import '../../services/permission_service.dart';
 import '../../services/staff_identity.dart';
 import '../../utils/app_localizations.dart';
 import '../../utils/master_password.dart';
+import '../../utils/admin_auth.dart' show checkUserPassword;
 import '../../utils/snackbar_helper.dart';
+import 'adaptive_text_field.dart';
 
 /// PIN keypad that also reads RFID badges.
 ///
@@ -360,6 +363,11 @@ Future<StaffIdentity?> showStaffIdentifyDialog(
               return r.error == null ? null : l10n.translate(r.error!);
             },
           ),
+          _PadFallbacks(onUsePassword: () async {
+            final who = await showStaffPasswordDialog(ctx, ref,
+                permission: permission);
+            if (who != null && ctx.mounted) Navigator.of(ctx).pop(who);
+          }),
         ],
       ),
       actions: [
@@ -370,6 +378,209 @@ Future<StaffIdentity?> showStaffIdentifyDialog(
       ],
     ),
   );
+}
+
+/// The way round a broken badge reader or a forgotten PIN: pick a user and
+/// type their password (the master password works too). Shown on every PIN
+/// pad, badge-only mode included, so the till never locks everyone out. With
+/// [permission], only someone who holds it gets through. [onlyOwnerOrAdmin]
+/// limits it to the signed-in user or an admin — what pausing the mode takes.
+Future<StaffIdentity?> showStaffPasswordDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  String? title,
+  String? permission,
+  bool onlyOwnerOrAdmin = false,
+}) async {
+  final l10n = AppLocalizations.of(context)!;
+  final users = await ref.read(staffIdentityServiceProvider).allUsers();
+  if (!context.mounted || users.isEmpty) return null;
+  final owner = ref.read(currentUserProvider);
+  final guard = ref.read(staffAttemptGuardProvider);
+  final controller = TextEditingController();
+  var selected = users.firstWhere((u) => u.id == owner?.id,
+      orElse: () => users.first);
+  String? error;
+  var busy = false;
+
+  String label(User u) {
+    final display = u.displayName;
+    if (display != null && display.isNotEmpty) return display;
+    final full = '${u.firstName} ${u.lastName}'.trim();
+    return full.isEmpty ? u.username : full;
+  }
+
+  bool isAdmin(User u) => u.type.toLowerCase().replaceAll('pos_', '') == 'admin';
+
+  final result = await showDialog<StaffIdentity>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) {
+        Future<void> submit() async {
+          if (busy) return;
+          final left = guard.remaining;
+          if (left != null) {
+            setLocal(() => error = l10n
+                .translate('staff_too_many_tries')
+                .replaceAll('{0}', '${left.inSeconds + 1}'));
+            return;
+          }
+          setLocal(() => busy = true);
+          final check = checkUserPassword(selected, controller.text,
+              ref.read(sharedPreferencesProvider));
+          if (!check.ok) {
+            guard.failure();
+            controller.clear();
+            setLocal(() {
+              busy = false;
+              error = l10n.translate('invalid_password_try_again');
+            });
+            return;
+          }
+          guard.success();
+          final who = check.viaMaster
+              ? StaffIdentity.master(selected)
+              : StaffIdentity(
+                  kind: StaffKind.user, id: selected.id, user: selected);
+          final settings = ref.read(staffIdSettingsProvider);
+          final allowed = onlyOwnerOrAdmin
+              ? who.viaMaster || selected.id == owner?.id || isAdmin(selected)
+              : permission == null ||
+                  PermissionService(
+                    staffPermissionUser(who, settings),
+                    cashierDefaults:
+                        ref.read(settingsProvider).cashierDefaultPermissions,
+                  ).hasPermission(permission);
+          if (!allowed) {
+            setLocal(() {
+              busy = false;
+              error = l10n.translate('staff_not_allowed');
+            });
+            return;
+          }
+          if (who.viaMaster && owner != null) {
+            unawaited(ref
+                .read(activityLogServiceProvider)
+                .logMasterPasswordElevation(
+                  userId: owner.id,
+                  username: owner.effectiveDisplayName,
+                  adminUsername: selected.username,
+                ));
+          }
+          if (ctx.mounted) Navigator.of(ctx).pop(who);
+        }
+
+        return AlertDialog(
+          title: Text(title ?? l10n.translate('staff_use_password')),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<int>(
+                  value: selected.id,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: l10n.translate('user'),
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final u in users)
+                      DropdownMenuItem(value: u.id, child: Text(label(u))),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (id) => setLocal(() {
+                            selected = users.firstWhere((u) => u.id == id);
+                            error = null;
+                          }),
+                ),
+                const SizedBox(height: 12),
+                AdaptiveKeyboardTextField(
+                  controller: controller,
+                  autofocus: true,
+                  obscureText: true,
+                  decoration: InputDecoration(
+                    labelText: l10n.translate('password'),
+                    border: const OutlineInputBorder(),
+                  ),
+                  onSubmitted: (_) => submit(),
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+              child: Text(l10n.translate('cancel')),
+            ),
+            FilledButton(
+              onPressed: busy ? null : submit,
+              child: Text(l10n.translate('confirm')),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  controller.dispose();
+  return result;
+}
+
+/// "Reader broken? Pause until logout": once the signed-in user or an admin
+/// gives their password, the mode stops for this sign-in. The signed-in user
+/// works the till without it; logging out, the chip, or anyone identifying
+/// brings it back.
+Future<void> pauseStaffModeUntilLogout(BuildContext context, WidgetRef ref) async {
+  final l10n = AppLocalizations.of(context)!;
+  final owner = ref.read(currentUserProvider);
+  if (owner == null) return;
+  final who = await showStaffPasswordDialog(context, ref,
+      title: l10n.translate('staff_pause_title'), onlyOwnerOrAdmin: true);
+  if (who == null) return;
+  ref.read(staffLockProvider.notifier).pause(ownerId: owner.id);
+  ref.read(adminElevationProvider.notifier).state = null;
+  unawaited(ref.read(activityLogServiceProvider).logStaffModePaused(
+        userId: owner.id,
+        username: owner.effectiveDisplayName,
+        byName: who.name,
+      ));
+}
+
+/// The two ways round the PIN pad, under it: a password, and on the lock
+/// screen pausing the mode.
+class _PadFallbacks extends StatelessWidget {
+  const _PadFallbacks({required this.onUsePassword, this.onPause});
+
+  final VoidCallback onUsePassword;
+  final VoidCallback? onPause;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      children: [
+        TextButton.icon(
+          icon: const Icon(Icons.password_rounded),
+          label: Text(l10n.translate('staff_use_password')),
+          onPressed: onUsePassword,
+        ),
+        if (onPause != null)
+          TextButton.icon(
+            icon: const Icon(Icons.pause_circle_outline_rounded),
+            label: Text(l10n.translate('staff_pause_button')),
+            onPressed: onPause,
+          ),
+      ],
+    );
+  }
 }
 
 /// The till refused [permission] to whoever is working it. In "identify to
@@ -470,6 +681,7 @@ class _StaffLockHostState extends ConsumerState<StaffLockHost> {
     if (owner == null || !settings.lockMode) return;
     final lock = ref.read(staffLockProvider);
     if (lock.locked && lock.ownerId == owner.id) return;
+    if (lock.paused && lock.ownerId == owner.id) return;
     if (ref.read(staffLockProvider.notifier).idleFor(settings.idleLockSeconds)) {
       ref.read(staffLockProvider.notifier).lock(ownerId: owner.id);
     }
@@ -571,6 +783,14 @@ class _StaffLockPage extends ConsumerWidget {
                     return null;
                   },
                 ),
+                const SizedBox(height: 12),
+                _PadFallbacks(
+                  onUsePassword: () async {
+                    final who = await showStaffPasswordDialog(context, ref);
+                    if (who != null) switchStaff(ref, who);
+                  },
+                  onPause: () => pauseStaffModeUntilLogout(context, ref),
+                ),
               ],
             ),
           ),
@@ -596,6 +816,21 @@ class StaffChip extends ConsumerWidget {
       if (!on || owner == null) return const SizedBox.shrink();
     }
     final l10n = AppLocalizations.of(context)!;
+    if (ref.watch(staffModePausedProvider)) {
+      // Paused until logout: say so, and tapping brings the mode back.
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Tooltip(
+          message: l10n.translate('staff_resume_tooltip'),
+          child: ActionChip(
+            avatar: const Icon(Icons.pause_circle_rounded, size: 18),
+            label: Text(l10n.translate('staff_paused_chip')),
+            onPressed: () =>
+                ref.read(staffLockProvider.notifier).lock(ownerId: owner.id),
+          ),
+        ),
+      );
+    }
     final who = lock?.operator;
     final name = who?.name ?? owner.effectiveDisplayName;
     return Padding(
@@ -629,5 +864,6 @@ void lockTillAfterOrder(WidgetRef ref) {
   final owner = ref.read(currentUserProvider);
   final settings = ref.read(staffIdSettingsProvider);
   if (owner == null || !settings.lockMode || !settings.lockAfterOrder) return;
+  if (ref.read(staffModePausedProvider)) return;
   ref.read(staffLockProvider.notifier).lock(ownerId: owner.id);
 }

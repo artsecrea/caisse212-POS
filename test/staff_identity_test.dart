@@ -1,3 +1,4 @@
+import 'package:bcrypt/bcrypt.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:caisse212/providers/staff_id_provider.dart';
 import 'package:caisse212/services/api_service.dart' show StaffBadgeException;
 import 'package:caisse212/services/permission_service.dart';
 import 'package:caisse212/services/staff_identity.dart';
+import 'package:caisse212/utils/admin_auth.dart' show checkUserPassword;
 import 'package:caisse212/utils/master_password.dart';
 
 void main() {
@@ -159,6 +161,29 @@ void main() {
     });
   });
 
+  test('a password opens its user; the master password too, flagged',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final user = User(
+      id: 3,
+      username: 'sara',
+      password: BCrypt.hashpw('secret', BCrypt.gensalt(logRounds: 4)),
+      firstName: 'Sara',
+      lastName: 'B',
+      type: 'cashier',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+    expect(checkUserPassword(user, 'secret', prefs), (ok: true, viaMaster: false));
+    expect(checkUserPassword(user, 'wrong', prefs).ok, isFalse);
+    expect(checkUserPassword(user, '', prefs).ok, isFalse);
+    // A per-device password set on this till also opens it.
+    await prefs.setString('custom_password_3',
+        BCrypt.hashpw('local', BCrypt.gensalt(logRounds: 4)));
+    expect(checkUserPassword(user, 'local', prefs).ok, isTrue);
+  });
+
   test('five wrong tries close the pad for the cooldown', () {
     var now = DateTime(2026, 12, 10, 12);
     final guard = StaffAttemptGuard(now: () => now);
@@ -219,6 +244,24 @@ void main() {
       expect(c.read(activeStaffLockProvider)!.locked, isTrue);
       expect(c.read(currentStaffProvider)!.id, 7,
           reason: 'locking keeps the last person on screen');
+
+      // Reader broken: paused until logout. The owner works the till.
+      c.read(staffLockProvider.notifier).pause(ownerId: 1);
+      expect(c.read(staffModePausedProvider), isTrue);
+      expect(c.read(activeStaffLockProvider), isNull);
+      expect(c.read(effectiveUserProvider)!.id, 1);
+      expect(c.read(permissionServiceProvider)
+          .hasPermission(Permissions.manualDiscount), isFalse,
+          reason: 'the owner\'s own permissions, nobody else\'s');
+      // The chip locks again: the mode is back.
+      c.read(staffLockProvider.notifier).lock(ownerId: 1);
+      expect(c.read(staffModePausedProvider), isFalse);
+      expect(c.read(activeStaffLockProvider)!.locked, isTrue);
+      // Logout / next sign-in resets it, pause included.
+      c.read(staffLockProvider.notifier).pause(ownerId: 1);
+      c.read(staffLockProvider.notifier).reset();
+      expect(c.read(staffModePausedProvider), isFalse);
+      c.read(staffLockProvider.notifier).lock(ownerId: 1);
 
       // Another owner signs in: the old waiter no longer counts.
       c.read(currentUserProvider.notifier).state = user(2, 'cashier');

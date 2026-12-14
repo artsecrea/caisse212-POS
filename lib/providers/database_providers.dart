@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide Column show OrderingTerm, BooleanExpressionOperators;
 import '../domain/models/component_rules.dart';
+import '../domain/models/floor_plan.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -597,6 +599,26 @@ final areasProvider = StreamProvider<List<db.Area>>((ref) {
   final database = ref.watch(databaseProvider);
   return (database.select(database.areas)..watch()).watch();
 });
+
+/// The cached floor plans (GET /pos/floor-plans), in the server's order:
+/// floor, then name. Empty until a backend that serves plans has been synced.
+final floorPlansProvider = StreamProvider<List<FloorPlan>>((ref) {
+  final database = ref.watch(databaseProvider);
+  final query = database.select(database.floorPlans)
+    ..orderBy([(t) => OrderingTerm(expression: t.sortIndex)]);
+  return query.watch().map((rows) => [
+        for (final r in rows)
+          if (_decodePlan(r.payload) case final plan?) plan
+      ]);
+});
+
+FloorPlan? _decodePlan(String payload) {
+  try {
+    return FloorPlan.fromJson(jsonDecode(payload));
+  } catch (_) {
+    return null;
+  }
+}
 
 // Area Tables Provider
 final areaTablesProvider = StreamProvider<List<db.AreaTable>>((ref) {

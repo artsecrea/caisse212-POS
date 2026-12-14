@@ -83,7 +83,12 @@ class StaffLockState {
   /// (another owner) makes this state stale without anyone resetting it.
   final int? ownerId;
 
-  const StaffLockState({this.operator, this.locked = false, this.ownerId});
+  /// The mode is paused until the owner logs out (the badge reader broke,
+  /// someone forgot their PIN): the owner works the till as without the mode.
+  final bool paused;
+
+  const StaffLockState(
+      {this.operator, this.locked = false, this.ownerId, this.paused = false});
 }
 
 class StaffLockNotifier extends StateNotifier<StaffLockState> {
@@ -113,6 +118,13 @@ class StaffLockNotifier extends StateNotifier<StaffLockState> {
         ownerId: ownerId);
   }
 
+  /// Stops the mode for [ownerId] until the next sign-in or logout, which
+  /// [reset] it. Locking again, or anyone identifying, resumes it.
+  void pause({required int ownerId}) {
+    _lastActivity = _now();
+    state = StaffLockState(ownerId: ownerId, paused: true);
+  }
+
   void signIn(StaffIdentity who, {required int ownerId}) {
     _lastActivity = _now();
     state = StaffLockState(operator: who, locked: false, ownerId: ownerId);
@@ -134,7 +146,18 @@ final activeStaffLockProvider = Provider<StaffLockState?>((ref) {
     return null;
   }
   final lock = ref.watch(staffLockProvider);
-  return lock.ownerId == owner.id ? lock : null;
+  return lock.ownerId == owner.id && !lock.paused ? lock : null;
+});
+
+/// The mode is on but paused until logout for the owner signed in now.
+final staffModePausedProvider = Provider<bool>((ref) {
+  final owner = ref.watch(currentUserProvider);
+  if (owner == null) return false;
+  if (!ref.watch(staffIdSettingsProvider.select((s) => s.lockMode))) {
+    return false;
+  }
+  final lock = ref.watch(staffLockProvider);
+  return lock.paused && lock.ownerId == owner.id;
 });
 
 /// The person who identified last, in "identify to work" mode.

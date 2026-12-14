@@ -261,6 +261,21 @@ class AppSettings {
   /// course, so a drinks-only round still prints as it always did.
   final bool coursesEnabled;
 
+  /// "À suivre" mode — the alternative to courses: a line can be marked to
+  /// wait for a Suite instead of being tagged E/P/D. Never on together with
+  /// [coursesEnabled]; the setters keep them exclusive.
+  final bool aSuivreEnabled;
+
+  /// What happens to an à-suivre line when the order is sent. False: it goes
+  /// to the kitchen at once, flagged "À SUIVRE", so the cook knows what is
+  /// coming but does not start it. True: the kitchen sees nothing of it until
+  /// the Suite.
+  final bool aSuivreHoldUntilSuite;
+
+  /// Action-bar Suite and Réclame buttons. Only shown in à-suivre mode.
+  final bool showSuiteButton;
+  final bool showReclameButton;
+
   /// Require an admin (or a holder of `pos:sessions:close:variance`) to sign
   /// off a session close that does not balance — a cash variance, unpaid
   /// orders still open, or both.
@@ -556,6 +571,8 @@ class AppSettings {
       'refund',
       'tags',
       'reserve',
+      'suite',
+      'reclame',
       'pay',
       'proceed',
     ],
@@ -588,6 +605,10 @@ class AppSettings {
     this.paymentCompletesKitchen = false,
     this.showCancelledItemsAsRows = false,
     this.coursesEnabled = false,
+    this.aSuivreEnabled = false,
+    this.aSuivreHoldUntilSuite = false,
+    this.showSuiteButton = true,
+    this.showReclameButton = true,
     this.printKitchenCancellations = true,
     this.printProductsByCategoryOnClose = true,
     this.printUnpaidOnClose = false,
@@ -712,6 +733,10 @@ class AppSettings {
     bool? paymentCompletesKitchen,
     bool? showCancelledItemsAsRows,
     bool? coursesEnabled,
+    bool? aSuivreEnabled,
+    bool? aSuivreHoldUntilSuite,
+    bool? showSuiteButton,
+    bool? showReclameButton,
     bool? printKitchenCancellations,
     bool? printProductsByCategoryOnClose,
     bool? printUnpaidOnClose,
@@ -850,6 +875,11 @@ class AppSettings {
       showCancelledItemsAsRows:
           showCancelledItemsAsRows ?? this.showCancelledItemsAsRows,
       coursesEnabled: coursesEnabled ?? this.coursesEnabled,
+      aSuivreEnabled: aSuivreEnabled ?? this.aSuivreEnabled,
+      aSuivreHoldUntilSuite:
+          aSuivreHoldUntilSuite ?? this.aSuivreHoldUntilSuite,
+      showSuiteButton: showSuiteButton ?? this.showSuiteButton,
+      showReclameButton: showReclameButton ?? this.showReclameButton,
       printKitchenCancellations:
           printKitchenCancellations ?? this.printKitchenCancellations,
       printProductsByCategoryOnClose: printProductsByCategoryOnClose ??
@@ -995,6 +1025,10 @@ class AppSettings {
       'paymentCompletesKitchen': paymentCompletesKitchen,
       'showCancelledItemsAsRows': showCancelledItemsAsRows,
       'coursesEnabled': coursesEnabled,
+      'aSuivreEnabled': aSuivreEnabled,
+      'aSuivreHoldUntilSuite': aSuivreHoldUntilSuite,
+      'showSuiteButton': showSuiteButton,
+      'showReclameButton': showReclameButton,
       'printKitchenCancellations': printKitchenCancellations,
       'printProductsByCategoryOnClose': printProductsByCategoryOnClose,
       'printUnpaidOnClose': printUnpaidOnClose,
@@ -1119,6 +1153,8 @@ class AppSettings {
       'refund',
       'tags',
       'reserve',
+      'suite',
+      'reclame',
         'pay',
         'proceed',
       ],
@@ -1163,6 +1199,10 @@ class AppSettings {
       showCancelledItemsAsRows:
           json['showCancelledItemsAsRows'] as bool? ?? false,
       coursesEnabled: json['coursesEnabled'] as bool? ?? false,
+      aSuivreEnabled: json['aSuivreEnabled'] as bool? ?? false,
+      aSuivreHoldUntilSuite: json['aSuivreHoldUntilSuite'] as bool? ?? false,
+      showSuiteButton: json['showSuiteButton'] as bool? ?? true,
+      showReclameButton: json['showReclameButton'] as bool? ?? true,
       printKitchenCancellations:
           json['printKitchenCancellations'] as bool? ?? true,
       printProductsByCategoryOnClose:

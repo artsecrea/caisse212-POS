@@ -47,6 +47,15 @@ class OrderProducts extends Table {
   /// print above mains whatever language the till is in.
   IntColumn get courseNo => integer().nullable()();
 
+  /// "À suivre": the line is rung up now but the kitchen must not start it
+  /// until a Suite releases it. The alternative to courses (E/P/D) — a shop
+  /// works in one or the other, never both (see `AppSettings.aSuivreEnabled`).
+  BoolColumn get toFollow => boolean().withDefault(const Constant(false))();
+
+  /// When a Suite released this à-suivre line. Null on a line still waiting
+  /// (and on every line that was never à suivre).
+  DateTimeColumn get followReleasedAt => dateTime().nullable()();
+
   DateTimeColumn get kdsPrintedAt => dateTime().nullable()(); // When item was sent to kitchen (KDS ticket printed)
   RealColumn get kdsPrintedQuantity => real().withDefault(const Constant(0.0))(); // Quantity already sent to kitchen — enables modifications-only delta printing when qty increases
 

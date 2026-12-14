@@ -16,8 +16,7 @@ void main() {
   late AppDatabase db;
   late SharedPreferences prefs;
 
-  String todayHash() => BCrypt.hashpw(
-      superAdminDateKey(DateTime.now()), BCrypt.gensalt(logRounds: 4));
+  String todayHash() => masterCodeForDay(DateTime.now());
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -40,10 +39,7 @@ void main() {
   test('is the super admin code of today', () {
     expect(masterPasswordAccepted(todayHash()), isTrue);
     final yesterday = DateTime.now().subtract(const Duration(days: 1));
-    expect(
-        masterPasswordAccepted(BCrypt.hashpw(
-            superAdminDateKey(yesterday), BCrypt.gensalt(logRounds: 4))),
-        isFalse);
+    expect(masterPasswordAccepted(masterCodeForDay(yesterday)), isFalse);
   });
 
   test('admin gate: master password is accepted and flagged', () async {

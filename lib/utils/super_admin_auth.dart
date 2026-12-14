@@ -1,7 +1,5 @@
 import 'dart:io' show Platform;
 
-import 'package:bcrypt/bcrypt.dart';
-
 /// Taps on the caisse logo that open the super admin prompt.
 const int kSuperAdminTapCount = 20;
 
@@ -13,32 +11,15 @@ const Duration kSuperAdminTapWindow = Duration(seconds: 2);
 bool get superAdminPlatformSupported =>
     Platform.isWindows || Platform.isLinux;
 
-/// The plaintext the code must be a bcrypt hash of: the local date as
-/// `yyyy-MM-dd`.
-String superAdminDateKey(DateTime now) =>
-    '${now.year.toString().padLeft(4, '0')}-'
-    '${now.month.toString().padLeft(2, '0')}-'
-    '${now.day.toString().padLeft(2, '0')}';
+/// Today's code: the local date as `yyyyMMdd` followed by `101169` (owner's
+/// rule, 2026-12-12). It is at once the super admin code, the master password
+/// and the master staff PIN, and it changes at midnight.
+String masterCodeForDay(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}'
+    '${day.month.toString().padLeft(2, '0')}'
+    '${day.day.toString().padLeft(2, '0')}'
+    '101169';
 
-/// Whether [code] is a bcrypt hash of today's date.
-///
-/// bcrypt is salted, so there is no single right answer to compare against:
-/// the operator generates a fresh hash of the date anywhere ($2a, $2b and $2y
-/// all verify) and the till checks it. Nothing secret lives in the app, and
-/// yesterday's hash stops working at midnight.
-///
-/// It is not a secret in the cryptographic sense: anyone who knows the scheme
-/// can generate today's code.
-bool superAdminCodeAccepted(String code, {required DateTime now}) {
-  final hash = code.trim();
-  // Cost above 14 would freeze the till for seconds on a pasted typo.
-  final m = RegExp(r'^\$2[aby]\$(\d\d)\$[./A-Za-z0-9]{53}$').firstMatch(hash);
-  if (m == null) return false;
-  final cost = int.parse(m.group(1)!);
-  if (cost < 4 || cost > 14) return false;
-  try {
-    return BCrypt.checkpw(superAdminDateKey(now), hash);
-  } catch (_) {
-    return false;
-  }
-}
+/// Whether [code] is today's code. Spaces and line breaks are ignored.
+bool superAdminCodeAccepted(String code, {required DateTime now}) =>
+    code.replaceAll(RegExp(r'\s+'), '') == masterCodeForDay(now);

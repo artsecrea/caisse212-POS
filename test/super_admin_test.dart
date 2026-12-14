@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:bcrypt/bcrypt.dart';
 import 'package:caisse212/services/os_accounts/linux_os_accounts.dart';
 import 'package:caisse212/services/os_accounts/os_account_service.dart';
 import 'package:caisse212/services/os_accounts/windows_os_accounts.dart';
@@ -14,38 +13,22 @@ void main() {
   group('super admin code', () {
     final today = DateTime(2026, 10, 10, 15, 30);
 
-    test('date key is yyyy-MM-dd of the local date', () {
-      expect(superAdminDateKey(today), '2026-10-10');
-      expect(superAdminDateKey(DateTime(2026, 1, 5)), '2026-01-05');
+    test('is the local yyyyMMdd followed by 101169', () {
+      expect(masterCodeForDay(today), '20261010101169');
+      expect(masterCodeForDay(DateTime(2026, 1, 5)), '20260105101169');
     });
 
-    test('accepts any fresh bcrypt hash of today', () {
-      final hash = BCrypt.hashpw('2026-10-10', BCrypt.gensalt(logRounds: 4));
-      expect(superAdminCodeAccepted(hash, now: today), isTrue);
-      expect(superAdminCodeAccepted('  $hash \n', now: today), isTrue);
+    test('accepts the code of today, spaces and line breaks ignored', () {
+      expect(superAdminCodeAccepted('20261010101169', now: today), isTrue);
+      expect(superAdminCodeAccepted(' 2026 1010 101169\n', now: today),
+          isTrue);
     });
 
-    test('accepts the \$2b and \$2y prefixes other tools emit', () {
-      final hash = BCrypt.hashpw('2026-10-10', BCrypt.gensalt(logRounds: 4));
-      for (final pre in [r'$2b$', r'$2y$']) {
-        expect(superAdminCodeAccepted(pre + hash.substring(4), now: today),
-            isTrue, reason: pre);
-      }
-    });
-
-    test('rejects yesterday, the plain date, and garbage', () {
-      final yesterday =
-          BCrypt.hashpw('2026-10-09', BCrypt.gensalt(logRounds: 4));
-      expect(superAdminCodeAccepted(yesterday, now: today), isFalse);
+    test('rejects yesterday, the date alone, and garbage', () {
+      expect(superAdminCodeAccepted('20261009101169', now: today), isFalse);
+      expect(superAdminCodeAccepted('20261010', now: today), isFalse);
       expect(superAdminCodeAccepted('2026-10-10', now: today), isFalse);
       expect(superAdminCodeAccepted('', now: today), isFalse);
-      expect(superAdminCodeAccepted(r'$2a$10$short', now: today), isFalse);
-    });
-
-    test('rejects a cost that would freeze the till', () {
-      final hash = BCrypt.hashpw('2026-10-10', BCrypt.gensalt(logRounds: 4));
-      final costly = r'$2a$15$' + hash.substring(7);
-      expect(superAdminCodeAccepted(costly, now: today), isFalse);
     });
   });
 

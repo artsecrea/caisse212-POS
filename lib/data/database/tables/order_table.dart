@@ -122,5 +122,9 @@ class Orders extends Table {
   BoolColumn get tagsSynced => boolean().withDefault(const Constant(true))();
   // Why the server refused the tags (400), so they are not re-sent forever.
   TextColumn get tagsSyncError => text().nullable()();
+
+  /// Last "Réclame": the table is chasing its food. LAN-only — the KDS
+  /// flashes the ticket while it is recent; the cloud never sees it.
+  DateTimeColumn get reclaimedAt => dateTime().nullable()();
 }
 

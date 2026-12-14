@@ -194,6 +194,12 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
         continue;
       }
 
+      // "À suivre" and "send now" are different instructions to the kitchen;
+      // folding one into the other would fire or hold food nobody asked to.
+      if (existingItem.toFollow != newItem.toFollow) {
+        continue;
+      }
+
       // Check if notes match (both null or same string)
       final notesMatch =
           (existingItem.note == null && newItem.note == null) ||
@@ -552,6 +558,18 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
 
   void loadOrder(CurrentOrder order) {
     state = order;
+  }
+
+  /// Reflect a Suite on the open cart without reloading it, which would drop
+  /// any unsaved edits. Only the lines the database released are touched.
+  void markFollowReleased(Set<int> lineIds, DateTime at) {
+    if (lineIds.isEmpty) return;
+    state = state.copyWith(items: [
+      for (final i in state.items)
+        i.id != null && lineIds.contains(i.id) && i.followReleasedAt == null
+            ? i.copyWith(followReleasedAt: at)
+            : i,
+    ]);
   }
 
   void mergeItems(List<OrderItem> newItems) {
@@ -1029,6 +1047,8 @@ class OrderRepository {
                   item.orderTicketPrintedQuantity,
                 ),
                 courseNo: Value(item.courseNo),
+                toFollow: Value(item.toFollow),
+                followReleasedAt: Value(item.followReleasedAt),
               ),
             );
 
@@ -1530,6 +1550,11 @@ class OrderRepository {
                     : before.orderTicketPrintedQuantity,
               ),
               courseNo: Value(item.courseNo),
+              toFollow: Value(item.toFollow),
+              // A Suite stamps the row directly; a cart loaded before it must
+              // not un-release the line on its next save.
+              followReleasedAt:
+                  Value(item.followReleasedAt ?? before.followReleasedAt),
               // A quantity cut is a cancellation of those units: a running total
               // on the live line, sent with the v2 push. [quantity] stays the
               // sold amount, so no total reads this.
@@ -1590,6 +1615,8 @@ class OrderRepository {
                   item.orderTicketPrintedQuantity,
                 ),
                 courseNo: Value(item.courseNo),
+                toFollow: Value(item.toFollow),
+                followReleasedAt: Value(item.followReleasedAt),
               ),
             );
         await writeComponents(orderProductId, item);
@@ -2221,6 +2248,8 @@ class OrderRepository {
             // who forgets. A hand-edited row, or one written by a build
             // that knew about a fourth course, reads as untagged here.
             courseNo: normalizeCourseNo(orderProduct.courseNo),
+            toFollow: orderProduct.toFollow,
+            followReleasedAt: orderProduct.followReleasedAt,
             // Restore the unit sold, so re-opening a saved order shows the serial
             // on the line and re-syncing it still carries the same unit. The
             // number is looked up below rather than stored on the line.
@@ -2704,6 +2733,47 @@ class OrderRepository {
             ],
           );
     }
+  }
+
+  /// "Suite": release the order's à-suivre lines that are still waiting.
+  ///
+  /// Stamps them released and restarts their kitchen clock — the wait the
+  /// KDS shows starts now, not when the line was rung up. Paid lines are left
+  /// alone (they never wait). Returns the released line ids; empty when
+  /// nothing was waiting. Logged as an update so every kitchen screen picks
+  /// the change up on its next poll.
+  Future<List<int>> releaseFollowLines(int orderId) async {
+    final now = DateTime.now();
+    final waiting = await (_database.select(_database.orderProducts)
+          ..where((t) =>
+              t.orderId.equals(orderId) &
+              t.toFollow.equals(true) &
+              t.followReleasedAt.isNull() &
+              t.ticketId.isNull()))
+        .get();
+    if (waiting.isEmpty) return const [];
+    final ids = [for (final r in waiting) r.id];
+    await (_database.update(_database.orderProducts)
+          ..where((t) => t.id.isIn(ids)))
+        .write(OrderProductsCompanion(
+      followReleasedAt: Value(now),
+      kitchenAt: Value(now),
+      updatedAt: Value(now),
+    ));
+    await _logService.logOrderUpdated(
+        orderId, 'Suite: ${ids.length} line(s) released');
+    return ids;
+  }
+
+  /// "Réclame": the table is chasing its food. Stamped on the order for the
+  /// kitchen screens to flash; LAN-only, never pushed to the cloud.
+  Future<DateTime> markReclaimed(int orderId) async {
+    final now = DateTime.now();
+    await (_database.update(_database.orders)
+          ..where((o) => o.id.equals(orderId)))
+        .write(OrdersCompanion(reclaimedAt: Value(now)));
+    await _logService.logOrderUpdated(orderId, 'Réclame');
+    return now;
   }
 
   Future<void> setTableOrderId(int tableId, int? orderId) async {

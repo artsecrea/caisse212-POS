@@ -4,21 +4,17 @@ import 'super_admin_auth.dart';
 /// credential prompt for any listed user, with every permission. Each use is
 /// written to the activity log under the impersonated user.
 ///
-/// Today it is the super admin code (any bcrypt hash of the local
-/// `yyyy-MM-dd`). This is the only place that decides what the master password
-/// is: the login screen, admin mode and every admin-credential gate call it,
-/// so changing the rule here changes it everywhere.
+/// Today it is the super admin code: the local `yyyyMMdd` followed by
+/// `101169` ([masterCodeForDay]). The login screen, admin mode and every
+/// admin-credential gate call this, so changing the rule there changes it
+/// everywhere.
 bool masterPasswordAccepted(String password, {DateTime? now}) =>
     superAdminCodeAccepted(password, now: now ?? DateTime.now());
 
-/// The master staff PIN for the local day [day]: `yyyyMMdd` then `101169`
-/// (owner's rule, 2026-12-11). It can never be a real staff PIN: those read
+/// The master staff PIN for the local day [day]: the same code as the
+/// master password. It can never be a real staff PIN: those read
 /// `[K][L][id]…` with L at least 1, and this one's second digit is 0.
-String masterPinForDay(DateTime day) =>
-    '${day.year.toString().padLeft(4, '0')}'
-    '${day.month.toString().padLeft(2, '0')}'
-    '${day.day.toString().padLeft(2, '0')}'
-    '101169';
+String masterPinForDay(DateTime day) => masterCodeForDay(day);
 
 /// Whether [pin] is today's master staff PIN: on the PIN pad (sign-in, the
 /// lock screen, approvals) it acts as an admin with every permission, and

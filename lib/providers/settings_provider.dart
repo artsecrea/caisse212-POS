@@ -110,6 +110,10 @@ class SettingsKeys {
   static const String showCancelledItemsAsRows =
       'show_cancelled_items_as_rows';
   static const String coursesEnabled = 'courses_enabled';
+  static const String aSuivreEnabled = 'a_suivre_enabled';
+  static const String aSuivreHoldUntilSuite = 'a_suivre_hold_until_suite';
+  static const String showSuiteButton = 'show_suite_button';
+  static const String showReclameButton = 'show_reclame_button';
   static const String printKitchenCancellations =
       'print_kitchen_cancellations';
   static const String printProductsByCategoryOnClose =
@@ -276,6 +280,21 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       _prefs.setStringList(SettingsKeys.buttonOrder, buttonOrder);
     }
 
+    // Migration: Suite and Réclame, just before Pay, for tills with a saved
+    // order. They only show in à-suivre mode, so adding them costs nothing.
+    for (final key in const ['suite', 'reclame']) {
+      if (buttonOrder.contains(key)) continue;
+      final mutableList = List<String>.from(buttonOrder);
+      final anchor = mutableList.indexOf('pay');
+      if (anchor >= 0) {
+        mutableList.insert(anchor, key);
+      } else {
+        mutableList.add(key);
+      }
+      buttonOrder = mutableList;
+      _prefs.setStringList(SettingsKeys.buttonOrder, buttonOrder);
+    }
+
     // Migration: Add 'tags' after 'refund' for tills with a saved order.
     if (!buttonOrder.contains('tags')) {
       final mutableList = List<String>.from(buttonOrder);
@@ -426,6 +445,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       showCancelledItemsAsRows:
           _prefs.getBool(SettingsKeys.showCancelledItemsAsRows) ?? false,
       coursesEnabled: _prefs.getBool(SettingsKeys.coursesEnabled) ?? false,
+      aSuivreEnabled: _prefs.getBool(SettingsKeys.aSuivreEnabled) ?? false,
+      aSuivreHoldUntilSuite:
+          _prefs.getBool(SettingsKeys.aSuivreHoldUntilSuite) ?? false,
+      showSuiteButton: _prefs.getBool(SettingsKeys.showSuiteButton) ?? true,
+      showReclameButton:
+          _prefs.getBool(SettingsKeys.showReclameButton) ?? true,
       printKitchenCancellations:
           _prefs.getBool(SettingsKeys.printKitchenCancellations) ?? true,
       printProductsByCategoryOnClose:
@@ -893,7 +918,33 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   Future<void> setCoursesEnabled(bool value) async {
     await _prefs.setBool(SettingsKeys.coursesEnabled, value);
-    state = state.copyWith(coursesEnabled: value);
+    // Courses and à suivre are two answers to the same question; turning one
+    // on turns the other off.
+    if (value) await _prefs.setBool(SettingsKeys.aSuivreEnabled, false);
+    state = state.copyWith(
+        coursesEnabled: value, aSuivreEnabled: value ? false : null);
+  }
+
+  Future<void> setASuivreEnabled(bool value) async {
+    await _prefs.setBool(SettingsKeys.aSuivreEnabled, value);
+    if (value) await _prefs.setBool(SettingsKeys.coursesEnabled, false);
+    state = state.copyWith(
+        aSuivreEnabled: value, coursesEnabled: value ? false : null);
+  }
+
+  Future<void> setASuivreHoldUntilSuite(bool value) async {
+    await _prefs.setBool(SettingsKeys.aSuivreHoldUntilSuite, value);
+    state = state.copyWith(aSuivreHoldUntilSuite: value);
+  }
+
+  Future<void> setShowSuiteButton(bool value) async {
+    await _prefs.setBool(SettingsKeys.showSuiteButton, value);
+    state = state.copyWith(showSuiteButton: value);
+  }
+
+  Future<void> setShowReclameButton(bool value) async {
+    await _prefs.setBool(SettingsKeys.showReclameButton, value);
+    state = state.copyWith(showReclameButton: value);
   }
 
   Future<void> setPrintProductsByCategoryOnClose(bool value) async {
@@ -1305,6 +1356,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _prefs.remove(SettingsKeys.showCashDrawerButton);
     await _prefs.remove(SettingsKeys.showCancelOrderButton);
     await _prefs.remove(SettingsKeys.showRefundButton);
+    await _prefs.remove(SettingsKeys.showSuiteButton);
+    await _prefs.remove(SettingsKeys.showReclameButton);
     await _prefs.remove(SettingsKeys.showTagsButton);
     await _prefs.remove(SettingsKeys.showExpenseButton);
     await _prefs.remove(SettingsKeys.showReserveButton);

@@ -151,6 +151,16 @@ The tab also lists users and active waiters with PIN/badge chips, and enrolls or
   - **Sales by waiter** (orders and sales per waiter, then "no waiter"), printed only when an order
     of the period has a waiter.
   The shift details screen shows the same two blocks under the channel one.
+- **Never locked out** (2026-12-11):
+  - The login screen keeps its PIN/badge ⇄ password switch, badge-only mode included.
+  - Every PIN pad (lock screen, handing over, approvals) has "Use a password instead": pick a
+    user, type their password (or the master password). Wrong passwords count toward the same
+    5-try limit.
+  - The lock screen also has "Reader broken? Pause until logout". It takes the signed-in user's
+    or an admin's password, stops the mode until logout, and is logged. The signed-in user works
+    the till with their own permissions. The top-bar chip then shows "PIN/badge paused";
+    tapping it, or anyone tapping a badge, brings the mode back.
+  - "Badge only" in the settings is the switch for whether a PIN may be typed at all.
 - **Master PIN** (owner's rule, 2026-12-11): the local day as `yyyyMMdd` followed by `101169`
   (`masterPinForDay` in `utils/master_password.dart`), e.g. `20261211101169`. On any PIN pad
   it acts as an admin with every permission:

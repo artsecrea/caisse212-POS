@@ -1207,6 +1207,19 @@ class OrderPanel extends ConsumerWidget {
                                                 index: invertedIndex,
                                               ),
                                               const SizedBox(width: 4),
+                                            ]
+                                            // À suivre takes the course chip's
+                                            // place: a shop runs one or the
+                                            // other.
+                                            else if (ref
+                                                    .watch(settingsProvider)
+                                                    .aSuivreEnabled &&
+                                                !isPaid) ...[
+                                              _FollowChip(
+                                                item: item,
+                                                index: invertedIndex,
+                                              ),
+                                              const SizedBox(width: 4),
                                             ],
                                             // 1. Quantity Section (Left)
                                             Center(
@@ -2288,6 +2301,77 @@ class _SentToKitchenSeparator extends StatelessWidget {
   }
 }
 
+/// "À suivre" toggle on an order line, in the course chip's place.
+///
+/// Only a line not yet saved can be switched: once the order went to the
+/// kitchen, the line either waits for its Suite (shown, locked) or was sent
+/// to be made — and changing that is a Suite or a cancellation, not a tap.
+class _FollowChip extends ConsumerWidget {
+  final OrderItem item;
+  final int index;
+
+  const _FollowChip({required this.item, required this.index});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final editable = item.id == null;
+    final released = item.toFollow && item.followReleasedAt != null;
+    final marked = item.toFollow && !released;
+    final color = marked ? Colors.deepPurple : scheme.onSurfaceVariant;
+
+    final chip = Container(
+      // Same generous target as the course chip, for the same reason.
+      width: 52,
+      constraints: const BoxConstraints(minHeight: 44),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: marked
+            ? Colors.deepPurple.withValues(alpha: 0.12)
+            : Colors.transparent,
+        borderRadius: AppTheme.brSm,
+        border: Border.all(
+          color: marked
+              ? Colors.deepPurple.withValues(alpha: 0.5)
+              : scheme.outlineVariant,
+        ),
+      ),
+      child: Icon(
+        released
+            ? Icons.play_circle
+            : (marked ? Icons.pause_circle : Icons.pause_circle_outline),
+        size: 24,
+        color: released ? Colors.green[700] : color,
+      ),
+    );
+
+    return SizedBox(
+      height: double.infinity,
+      child: Tooltip(
+        message: released
+            ? l10n.translate('a_suivre_released')
+            : (marked
+                ? l10n.translate('a_suivre')
+                : l10n.translate('a_suivre_mark')),
+        child: InkWell(
+          borderRadius: AppTheme.brSm,
+          onTap: editable
+              ? () => ref.read(orderProvider.notifier).updateItem(
+                    index,
+                    item.copyWith(toFollow: !item.toFollow),
+                  )
+              : null,
+          child: Opacity(
+            opacity: editable || item.toFollow ? 1 : 0.4,
+            child: chip,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CourseChip extends ConsumerWidget {
   final OrderItem item;
   final int index;
@@ -2433,9 +2517,14 @@ class _ElapsedBadgeState extends State<_ElapsedBadge> {
         DateTime.now().difference(widget.since) >= const Duration(minutes: 30);
     final scheme = Theme.of(context).colorScheme;
 
+    // Capped: the badge sits beside an Expanded product name, so any width it
+    // takes comes out of the name, and past the row it paints over the price
+    // and note button. A label that outgrows this is a bug to fix in
+    // elapsedLabel, but it must not cost the row its controls meanwhile.
     return Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Container(
+        constraints: const BoxConstraints(maxWidth: 64),
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
         decoration: BoxDecoration(
           color: (stale ? scheme.error : scheme.onSurfaceVariant).withValues(
@@ -2445,6 +2534,9 @@ class _ElapsedBadgeState extends State<_ElapsedBadge> {
         ),
         child: Text(
           label,
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 10,
             height: 1.1,

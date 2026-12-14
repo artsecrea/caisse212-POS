@@ -19,6 +19,8 @@ import '../core/enums.dart';
 import 'serial_job_queue.dart';
 import '../data/database/app_database.dart';
 import '../domain/models/component_rules.dart';
+import '../domain/models/a_suivre.dart';
+import '../domain/models/app_settings.dart';
 import '../domain/models/order_course.dart';
 import '../domain/models/order_models.dart';
 import '../domain/models/z_report_sections.dart';
@@ -45,7 +47,25 @@ enum PrinterPurpose {
 /// reason this exists, and why a cancellation ticket is never subject to the
 /// delta filter (the caller has already worked out exactly what was pulled)
 /// and never marks anything as sent.
-enum KdsPrintPurpose { send, cancel }
+///
+/// [suite] and [reclame] belong to "à suivre": a Suite tells the kitchen to
+/// start the lines it was holding (and counts as sending them), a Réclame
+/// chases what it already has (and never marks anything). Like a cancel, both
+/// print the lines exactly as given, under their own banner.
+enum KdsPrintPurpose {
+  send,
+  cancel,
+  suite,
+  reclame;
+
+  /// Whether a printed ticket of this kind counts as the kitchen having the
+  /// lines (their kdsPrintedQuantity moves up).
+  bool get marksSent => this == send || this == suite;
+
+  /// Whether the lines are printed exactly as the caller gave them, skipping
+  /// the delta filter.
+  bool get linesAsGiven => this != send;
+}
 
 /// Enum for KDS print mode
 enum KdsPrintMode {
@@ -1196,6 +1216,13 @@ class PrintingService {
 
   AppDatabase? get _catalogueDatabase =>
       _ref?.read(databaseProvider) ?? databaseForTesting;
+
+  /// Settings when there is no ref (tests): à-suivre rules read them.
+  @visibleForTesting
+  AppSettings? settingsForTesting;
+
+  AppSettings? get _appSettings =>
+      _ref?.read(settingsProvider) ?? settingsForTesting;
 
   /// [_ensurePrinterConnectedRaw] plus failure reporting.
   Future<bool> _ensurePrinterConnected(PrinterPurpose purpose,
@@ -4382,7 +4409,15 @@ class PrintingService {
     /// ticket for an order paid straight from the till.
     Set<int> paidLinesStillOwed = const {},
   }) => _enqueue(() async {
-    final isVoid = purpose == KdsPrintPurpose.cancel;
+    final asGiven = purpose.linesAsGiven;
+    final marks = purpose.marksSent;
+    // "À suivre", hold mode: lines waiting for their Suite stay off a normal
+    // send — unprinted, so the Suite later prints them as new.
+    final followRules = _appSettings;
+    if (purpose == KdsPrintPurpose.send && followRules != null) {
+      order = order.copyWith(
+          items: kitchenSendLines(order.items, followRules));
+    }
     if (!_config.kdsEnabled) {
       debugPrint('KDS printing is disabled in config');
       return true; // KDS disabled, consider success
@@ -4394,7 +4429,7 @@ class PrintingService {
     // through the delta filter would drop them (they were sent, which is the
     // whole reason they need cancelling).
     final resolvedMode =
-        isVoid ? KdsPrintMode.full : (mode ?? _config.defaultKdsMode);
+        asGiven ? KdsPrintMode.full : (mode ?? _config.defaultKdsMode);
 
     // Try to ensure printer is connected
     final printerReady = await _ensurePrinterConnected(PrinterPurpose.kds);
@@ -4415,7 +4450,7 @@ class PrintingService {
         // Committed cursors, not the caller's snapshot — see
         // [_withDbPrintedQuantities]. A void has already been narrowed to the
         // exact units being pulled and must not be re-filtered at all.
-        final sourceItems = isVoid || _ref == null
+        final sourceItems = asGiven || _ref == null
             ? order.items
             : await _withDbPrintedQuantities(
                 _ref!.read(databaseProvider), order.items);
@@ -4448,7 +4483,7 @@ class PrintingService {
         // Marking needs the database, which needs a ref. Without one the
         // ticket still prints — it just cannot record that it did, exactly as
         // the ref-less fallback below already behaves.
-        if (ok && !isVoid && _ref != null) {
+        if (ok && marks && _ref != null) {
           await _markItemsAsPrinted(_ref!.read(databaseProvider), itemsToPrint);
         }
         _isPrintingInProgress = false;
@@ -4489,7 +4524,7 @@ class PrintingService {
       // Filter items based on print mode, against committed cursors rather
       // than the caller's snapshot — see [_withDbPrintedQuantities].
       final itemsToPrint = _filterItemsByMode(
-        isVoid
+        asGiven
             ? order.items
             : await _withDbPrintedQuantities(database, order.items),
         resolvedMode,
@@ -4528,7 +4563,7 @@ class PrintingService {
           mode: resolvedMode,
           purpose: purpose,
         );
-        if (success && !isVoid) {
+        if (success && marks) {
           await _markItemsAsPrinted(database, consolidated);
         }
         _isPrintingInProgress = false;
@@ -4991,7 +5026,7 @@ class PrintingService {
         }
       }
       if (markedById.isNotEmpty) {
-        if (!isVoid) {
+        if (marks) {
           await _markItemsAsPrinted(database, markedById.values.toList());
         }
       }
@@ -5261,6 +5296,11 @@ class PrintingService {
     AppDatabase? database,
   }) async {
     final isVoid = purpose == KdsPrintPurpose.cancel;
+    final followBanner = switch (purpose) {
+      KdsPrintPurpose.suite => _text('kds_suite', fallback: 'SUITE'),
+      KdsPrintPurpose.reclame => _text('kds_reclame', fallback: 'RECLAME'),
+      _ => null,
+    };
     final selectionTypes = await _optionSelectionTypes(
         items, database ?? _catalogueDatabase);
     List<int> bytes = [];
@@ -5308,6 +5348,33 @@ class PrintingService {
         } else {
           bytes += generator.text(
             _safe(cancelled).toUpperCase(),
+            styles: PosStyles(
+              align: PosAlign.center,
+              bold: true,
+              reverse: true,
+              height: _resolveFieldHeight('kds', 'stationName',
+                  fallback: PosTextSize.size2),
+              width: _resolveFieldSize('kds', 'stationName',
+                  fallback: PosTextSize.size2),
+            ),
+          );
+        }
+        bytes += generator.text(''.padLeft(32, '*'),
+            styles: const PosStyles(align: PosAlign.center));
+      }
+
+      // Suite / Réclame: the same loud banner as a cancellation, reverse
+      // video, because each is an instruction about food already on the pass
+      // rather than a fresh order.
+      if (followBanner != null) {
+        bytes += generator.text(''.padLeft(32, '*'),
+            styles: const PosStyles(align: PosAlign.center));
+        if (_containsArabic(followBanner)) {
+          bytes += await _arabicImageLine(generator, followBanner,
+              align: PosAlign.center, bold: true);
+        } else {
+          bytes += generator.text(
+            _safe(followBanner).toUpperCase(),
             styles: PosStyles(
               align: PosAlign.center,
               bold: true,
@@ -5496,10 +5563,34 @@ class PrintingService {
       // because the kitchen's half of the same order had one.
       final splitCourses =
           shouldSplitByCourse([for (final i in items) i.courseNo]);
+      // "À suivre" (sent now, flagged): the lines to start go first, the
+      // waiting ones under their own heading so the cook preps but does not
+      // fire them. Only on a normal send — a Suite is the moment they stop
+      // waiting, and a cancel or Réclame is about food already going.
+      final followSettings = _appSettings;
+      final splitFollow = purpose == KdsPrintPurpose.send &&
+          followSettings != null &&
+          items.any((i) => waitsForSuite(i, followSettings));
       // Flattened to (header?, item) rows so the body below is untouched —
       // one section header is emitted before the first line that needs it.
       final rows = <({String? header, OrderItem item})>[];
-      if (splitCourses) {
+      if (splitFollow) {
+        final now = [
+          for (final i in items)
+            if (!waitsForSuite(i, followSettings)) i
+        ];
+        final later = [
+          for (final i in items)
+            if (waitsForSuite(i, followSettings)) i
+        ];
+        for (final i in now) {
+          rows.add((header: null, item: i));
+        }
+        final label = _text('a_suivre', fallback: 'A SUIVRE');
+        for (var k = 0; k < later.length; k++) {
+          rows.add((header: k == 0 ? label : null, item: later[k]));
+        }
+      } else if (splitCourses) {
         groupByCourse<OrderItem>(items, (i) => i.courseNo)
             .forEach((courseNo, own) {
           final course = OrderCourse.fromNumber(courseNo);

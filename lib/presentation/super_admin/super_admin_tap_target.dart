@@ -94,8 +94,6 @@ class _SuperAdminUnlockDialogState
   Future<void> _submit() async {
     if (_checking) return;
     setState(() => _checking = true);
-    // Let the spinner paint before bcrypt blocks the isolate.
-    await Future<void>.delayed(const Duration(milliseconds: 16));
     final ok = superAdminCodeAccepted(_controller.text, now: DateTime.now());
     if (!mounted) return;
     if (ok) {
@@ -122,10 +120,11 @@ class _SuperAdminUnlockDialogState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // No autofocus: the on-screen keyboard would open over the paste
-            // button, and nobody types a 60-character hash by hand.
+            // button. The code is digits: today's yyyyMMdd then the suffix.
             AdaptiveKeyboardTextField(
               controller: _controller,
               obscureText: true,
+              keyboardType: TextInputType.number,
               enabled: !_checking,
               decoration: InputDecoration(
                 labelText: l10n.translate('super_admin_code'),

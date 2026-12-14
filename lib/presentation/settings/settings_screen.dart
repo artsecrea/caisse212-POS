@@ -511,6 +511,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   isThreeLine: true,
                 ),
                 const Divider(height: 1),
+                // The alternative to courses — the setters keep the two
+                // exclusive, so turning this on turns courses off.
+                SwitchListTile(
+                  value: settings.aSuivreEnabled,
+                  onChanged: settingsNotifier.setASuivreEnabled,
+                  title: Text(l10n.translate('a_suivre_enabled')),
+                  subtitle: Text(
+                    l10n.translate('a_suivre_enabled_hint'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  isThreeLine: true,
+                ),
+                if (settings.aSuivreEnabled)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 24),
+                    child: SwitchListTile(
+                      value: settings.aSuivreHoldUntilSuite,
+                      onChanged: settingsNotifier.setASuivreHoldUntilSuite,
+                      title: Text(l10n.translate('a_suivre_hold')),
+                      subtitle: Text(
+                        l10n.translate('a_suivre_hold_hint'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      isThreeLine: true,
+                    ),
+                  ),
+                const Divider(height: 1),
                 SwitchListTile(
                   value: settings.printKitchenCancellations,
                   onChanged: settingsNotifier.setPrintKitchenCancellations,
@@ -1818,6 +1845,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         'refund': (icon: Icons.assignment_return, titleKey: 'refund_button', subtitleKey: 'refund_button_hint', visible: settings.showRefundButton, setVisible: notifier.setShowRefundButton),
       'tags': (icon: Icons.label_outline, titleKey: 'tags_button', subtitleKey: 'tags_button_hint', visible: settings.showTagsButton, setVisible: notifier.setShowTagsButton),
       'reserve': (icon: Icons.event_available, titleKey: 'reserve_button', subtitleKey: 'reserve_button_hint', visible: settings.showReserveButton, setVisible: notifier.setShowReserveButton),
+      // Only meaningful in à-suivre mode, which is also when main_screen
+      // renders them.
+      if (settings.aSuivreEnabled) ...{
+        'suite': (icon: Icons.play_circle_outline, titleKey: 'suite_button', subtitleKey: 'suite_button_hint', visible: settings.showSuiteButton, setVisible: notifier.setShowSuiteButton),
+        'reclame': (icon: Icons.notifications_active_outlined, titleKey: 'reclame_button', subtitleKey: 'reclame_button_hint', visible: settings.showReclameButton, setVisible: notifier.setShowReclameButton),
+      },
       // Same gate main_screen uses to render it.
       if (ref.watch(permissionServiceProvider).hasPermission(Permissions.expenseCreate))
         'expense': (icon: Icons.outbound_outlined, titleKey: 'expense_button', subtitleKey: 'expense_button_hint', visible: settings.showExpenseButton, setVisible: notifier.setShowExpenseButton),

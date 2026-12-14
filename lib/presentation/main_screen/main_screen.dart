@@ -20,6 +20,7 @@ import '../../providers/settings_provider.dart';
 import '../../services/kitchen_timing.dart' show completeKitchenForTicket;
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/external_order_models.dart';
+import '../../services/follow_service.dart';
 import '../../services/permission_service.dart';
 import '../../services/printing_service.dart';
 import '../../services/sound_service.dart';
@@ -1366,7 +1367,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   List<Widget> _buildOrderedActionButtons(
     BuildContext context,
     WidgetRef ref,
-    dynamic currentOrder,
+    // Typed, not `dynamic`: a misspelt field on a dynamic compiles, then
+    // throws while the bar builds and blanks every button in it.
+    CurrentOrder currentOrder,
     AppSettings settings,
     AppLocalizations l10n,
   ) {
@@ -1388,6 +1391,10 @@ class _MainScreenState extends ConsumerState<MainScreen> {
       Widget? button;
       bool shouldShow = true;
 
+      // Each button builds on its own. These run inside the bar's
+      // LayoutBuilder, where one throw blanks the WHOLE bar — every button
+      // gone, its space left behind. A broken button must cost only itself.
+      try {
       switch (buttonKey) {
         case 'persons':
           shouldShow = settings.showPersonsButton;
@@ -1869,9 +1876,12 @@ class _MainScreenState extends ConsumerState<MainScreen> {
             // Only ever enabled for an order that has been saved. Cancelling
             // an unsaved basket is what the clear button is for, and there is
             // nothing on the server to cancel.
-            final canCancel = currentOrder.isSaved() &&
-                currentOrder.status != 'CANCELED' &&
-                !_isSavingOrder;
+            //
+            // There used to be a `status != 'CANCELED'` check here, but the
+            // cart has no status: on a dynamic it threw for every saved order
+            // and the whole action bar went blank. Cancelling clears the cart,
+            // so a loaded order is never already cancelled.
+            final canCancel = currentOrder.isSaved() && !_isSavingOrder;
             button = _buildActionButton(
               icon: Icons.cancel_outlined,
               label: l10n.translate('cancel_order'),
@@ -1920,7 +1930,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           final bookable = ref.watch(bookableProductIdsProvider);
           shouldShow = settings.showReserveButton &&
               currentOrder.orderId == null &&
-              (currentOrder.items as List<OrderItem>)
+              currentOrder.items
                   .any((i) => bookable.contains(i.productId));
           if (shouldShow) {
             button = _buildActionButton(
@@ -2064,6 +2074,41 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           }
           break;
         */
+
+        case 'suite':
+          // À suivre: send the lines held for later to the kitchen. Lit only
+          // while a saved line of this order is still waiting.
+          shouldShow = settings.aSuivreEnabled && settings.showSuiteButton;
+          if (shouldShow) {
+            final waiting = currentOrder.orderId != null &&
+                currentOrder.items
+                    .any((i) => i.id != null && i.awaitingSuite);
+            button = _buildActionButton(
+              icon: Icons.play_circle_outline,
+              label: l10n.translate('suite'),
+              color: waiting ? Colors.deepPurple : null,
+              onPressed: waiting
+                  ? () => _runFollow(context, ref, l10n, suite: true)
+                  : null,
+            );
+          }
+          break;
+
+        case 'reclame':
+          // À suivre: the table is chasing what the kitchen already has.
+          shouldShow = settings.aSuivreEnabled && settings.showReclameButton;
+          if (shouldShow) {
+            final saved = currentOrder.orderId != null;
+            button = _buildActionButton(
+              icon: Icons.notifications_active_outlined,
+              label: l10n.translate('reclame'),
+              color: saved ? Colors.red[700] : null,
+              onPressed: saved
+                  ? () => _runFollow(context, ref, l10n, suite: false)
+                  : null,
+            );
+          }
+          break;
 
         case 'pay':
           // Taking payment creates a ticket -> tickets:create.
@@ -2227,6 +2272,10 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           );
           break;
       }
+      } catch (e, st) {
+        _logger.error('Action button "$buttonKey" failed to build: $e\n$st');
+        button = null;
+      }
 
       if (button != null && shouldShow) {
         buttons.add(button);
@@ -2234,6 +2283,40 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     }
 
     return buttons;
+  }
+
+  /// Suite ([suite] true) or Réclame on the order in the panel, with a toast
+  /// saying what reached the kitchen.
+  Future<void> _runFollow(
+    BuildContext context,
+    WidgetRef ref,
+    AppLocalizations l10n, {
+    required bool suite,
+  }) async {
+    final service = ref.read(followServiceProvider);
+    final cart = ref.read(orderProvider);
+    try {
+      final (outcome, count) =
+          suite ? await service.suite(cart) : await service.reclame(cart);
+      final (message, kind) = switch (outcome) {
+        FollowOutcome.done => (
+            l10n
+                .translate(suite ? 'suite_sent' : 'reclame_sent')
+                .replaceAll('{0}', '$count'),
+            ToastKind.success,
+          ),
+        FollowOutcome.notSaved =>
+          (l10n.translate('follow_order_not_saved'), ToastKind.warning),
+        FollowOutcome.nothingWaiting =>
+          (l10n.translate('suite_nothing_waiting'), ToastKind.info),
+        FollowOutcome.nothingInKitchen =>
+          (l10n.translate('reclame_nothing_in_kitchen'), ToastKind.info),
+      };
+      SnackBarHelper.showToast(message, kind: kind);
+    } catch (e) {
+      _logger.error('${suite ? 'Suite' : 'Réclame'} failed: $e');
+      SnackBarHelper.showToast('$e', kind: ToastKind.error);
+    }
   }
 
   /// Pay directly with a single ticket (no dialog)

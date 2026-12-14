@@ -8922,6 +8922,303 @@ class AreaTablesCompanion extends UpdateCompanion<AreaTable> {
   }
 }
 
+class $FloorPlansTable extends FloorPlans
+    with TableInfo<$FloorPlansTable, FloorPlanRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $FloorPlansTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _areaIdMeta = const VerificationMeta('areaId');
+  @override
+  late final GeneratedColumn<int> areaId = GeneratedColumn<int>(
+    'area_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sortIndexMeta = const VerificationMeta(
+    'sortIndex',
+  );
+  @override
+  late final GeneratedColumn<int> sortIndex = GeneratedColumn<int>(
+    'sort_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _payloadMeta = const VerificationMeta(
+    'payload',
+  );
+  @override
+  late final GeneratedColumn<String> payload = GeneratedColumn<String>(
+    'payload',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [areaId, sortIndex, payload, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'floor_plans';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<FloorPlanRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('area_id')) {
+      context.handle(
+        _areaIdMeta,
+        areaId.isAcceptableOrUnknown(data['area_id']!, _areaIdMeta),
+      );
+    }
+    if (data.containsKey('sort_index')) {
+      context.handle(
+        _sortIndexMeta,
+        sortIndex.isAcceptableOrUnknown(data['sort_index']!, _sortIndexMeta),
+      );
+    }
+    if (data.containsKey('payload')) {
+      context.handle(
+        _payloadMeta,
+        payload.isAcceptableOrUnknown(data['payload']!, _payloadMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_payloadMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {areaId};
+  @override
+  FloorPlanRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return FloorPlanRow(
+      areaId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}area_id'],
+      )!,
+      sortIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_index'],
+      )!,
+      payload: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}payload'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $FloorPlansTable createAlias(String alias) {
+    return $FloorPlansTable(attachedDatabase, alias);
+  }
+}
+
+class FloorPlanRow extends DataClass implements Insertable<FloorPlanRow> {
+  final int areaId;
+
+  /// Position in the server's reply (floor, then name).
+  final int sortIndex;
+  final String payload;
+  final DateTime updatedAt;
+  const FloorPlanRow({
+    required this.areaId,
+    required this.sortIndex,
+    required this.payload,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['area_id'] = Variable<int>(areaId);
+    map['sort_index'] = Variable<int>(sortIndex);
+    map['payload'] = Variable<String>(payload);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  FloorPlansCompanion toCompanion(bool nullToAbsent) {
+    return FloorPlansCompanion(
+      areaId: Value(areaId),
+      sortIndex: Value(sortIndex),
+      payload: Value(payload),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory FloorPlanRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return FloorPlanRow(
+      areaId: serializer.fromJson<int>(json['areaId']),
+      sortIndex: serializer.fromJson<int>(json['sortIndex']),
+      payload: serializer.fromJson<String>(json['payload']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'areaId': serializer.toJson<int>(areaId),
+      'sortIndex': serializer.toJson<int>(sortIndex),
+      'payload': serializer.toJson<String>(payload),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  FloorPlanRow copyWith({
+    int? areaId,
+    int? sortIndex,
+    String? payload,
+    DateTime? updatedAt,
+  }) => FloorPlanRow(
+    areaId: areaId ?? this.areaId,
+    sortIndex: sortIndex ?? this.sortIndex,
+    payload: payload ?? this.payload,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  FloorPlanRow copyWithCompanion(FloorPlansCompanion data) {
+    return FloorPlanRow(
+      areaId: data.areaId.present ? data.areaId.value : this.areaId,
+      sortIndex: data.sortIndex.present ? data.sortIndex.value : this.sortIndex,
+      payload: data.payload.present ? data.payload.value : this.payload,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FloorPlanRow(')
+          ..write('areaId: $areaId, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('payload: $payload, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(areaId, sortIndex, payload, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is FloorPlanRow &&
+          other.areaId == this.areaId &&
+          other.sortIndex == this.sortIndex &&
+          other.payload == this.payload &&
+          other.updatedAt == this.updatedAt);
+}
+
+class FloorPlansCompanion extends UpdateCompanion<FloorPlanRow> {
+  final Value<int> areaId;
+  final Value<int> sortIndex;
+  final Value<String> payload;
+  final Value<DateTime> updatedAt;
+  const FloorPlansCompanion({
+    this.areaId = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    this.payload = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  FloorPlansCompanion.insert({
+    this.areaId = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    required String payload,
+    this.updatedAt = const Value.absent(),
+  }) : payload = Value(payload);
+  static Insertable<FloorPlanRow> custom({
+    Expression<int>? areaId,
+    Expression<int>? sortIndex,
+    Expression<String>? payload,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (areaId != null) 'area_id': areaId,
+      if (sortIndex != null) 'sort_index': sortIndex,
+      if (payload != null) 'payload': payload,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  FloorPlansCompanion copyWith({
+    Value<int>? areaId,
+    Value<int>? sortIndex,
+    Value<String>? payload,
+    Value<DateTime>? updatedAt,
+  }) {
+    return FloorPlansCompanion(
+      areaId: areaId ?? this.areaId,
+      sortIndex: sortIndex ?? this.sortIndex,
+      payload: payload ?? this.payload,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (areaId.present) {
+      map['area_id'] = Variable<int>(areaId.value);
+    }
+    if (sortIndex.present) {
+      map['sort_index'] = Variable<int>(sortIndex.value);
+    }
+    if (payload.present) {
+      map['payload'] = Variable<String>(payload.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('FloorPlansCompanion(')
+          ..write('areaId: $areaId, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('payload: $payload, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $StationsTable extends Stations with TableInfo<$StationsTable, Station> {
   @override
   final GeneratedDatabase attachedDatabase;
@@ -11865,6 +12162,17 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _reclaimedAtMeta = const VerificationMeta(
+    'reclaimedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> reclaimedAt = GeneratedColumn<DateTime>(
+    'reclaimed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -11915,6 +12223,7 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     tagIds,
     tagsSynced,
     tagsSyncError,
+    reclaimedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -12272,6 +12581,15 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         ),
       );
     }
+    if (data.containsKey('reclaimed_at')) {
+      context.handle(
+        _reclaimedAtMeta,
+        reclaimedAt.isAcceptableOrUnknown(
+          data['reclaimed_at']!,
+          _reclaimedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -12473,6 +12791,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         DriftSqlType.string,
         data['${effectivePrefix}tags_sync_error'],
       ),
+      reclaimedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}reclaimed_at'],
+      ),
     );
   }
 
@@ -12586,6 +12908,10 @@ class Order extends DataClass implements Insertable<Order> {
   final String? tagIds;
   final bool tagsSynced;
   final String? tagsSyncError;
+
+  /// Last "Réclame": the table is chasing its food. LAN-only — the KDS
+  /// flashes the ticket while it is recent; the cloud never sees it.
+  final DateTime? reclaimedAt;
   const Order({
     required this.id,
     required this.code,
@@ -12635,6 +12961,7 @@ class Order extends DataClass implements Insertable<Order> {
     this.tagIds,
     required this.tagsSynced,
     this.tagsSyncError,
+    this.reclaimedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -12761,6 +13088,9 @@ class Order extends DataClass implements Insertable<Order> {
     if (!nullToAbsent || tagsSyncError != null) {
       map['tags_sync_error'] = Variable<String>(tagsSyncError);
     }
+    if (!nullToAbsent || reclaimedAt != null) {
+      map['reclaimed_at'] = Variable<DateTime>(reclaimedAt);
+    }
     return map;
   }
 
@@ -12881,6 +13211,9 @@ class Order extends DataClass implements Insertable<Order> {
       tagsSyncError: tagsSyncError == null && nullToAbsent
           ? const Value.absent()
           : Value(tagsSyncError),
+      reclaimedAt: reclaimedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(reclaimedAt),
     );
   }
 
@@ -12948,6 +13281,7 @@ class Order extends DataClass implements Insertable<Order> {
       tagIds: serializer.fromJson<String?>(json['tagIds']),
       tagsSynced: serializer.fromJson<bool>(json['tagsSynced']),
       tagsSyncError: serializer.fromJson<String?>(json['tagsSyncError']),
+      reclaimedAt: serializer.fromJson<DateTime?>(json['reclaimedAt']),
     );
   }
   @override
@@ -13006,6 +13340,7 @@ class Order extends DataClass implements Insertable<Order> {
       'tagIds': serializer.toJson<String?>(tagIds),
       'tagsSynced': serializer.toJson<bool>(tagsSynced),
       'tagsSyncError': serializer.toJson<String?>(tagsSyncError),
+      'reclaimedAt': serializer.toJson<DateTime?>(reclaimedAt),
     };
   }
 
@@ -13058,6 +13393,7 @@ class Order extends DataClass implements Insertable<Order> {
     Value<String?> tagIds = const Value.absent(),
     bool? tagsSynced,
     Value<String?> tagsSyncError = const Value.absent(),
+    Value<DateTime?> reclaimedAt = const Value.absent(),
   }) => Order(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -13135,6 +13471,7 @@ class Order extends DataClass implements Insertable<Order> {
     tagsSyncError: tagsSyncError.present
         ? tagsSyncError.value
         : this.tagsSyncError,
+    reclaimedAt: reclaimedAt.present ? reclaimedAt.value : this.reclaimedAt,
   );
   Order copyWithCompanion(OrdersCompanion data) {
     return Order(
@@ -13230,6 +13567,9 @@ class Order extends DataClass implements Insertable<Order> {
       tagsSyncError: data.tagsSyncError.present
           ? data.tagsSyncError.value
           : this.tagsSyncError,
+      reclaimedAt: data.reclaimedAt.present
+          ? data.reclaimedAt.value
+          : this.reclaimedAt,
     );
   }
 
@@ -13283,7 +13623,8 @@ class Order extends DataClass implements Insertable<Order> {
           ..write('isSynced: $isSynced, ')
           ..write('tagIds: $tagIds, ')
           ..write('tagsSynced: $tagsSynced, ')
-          ..write('tagsSyncError: $tagsSyncError')
+          ..write('tagsSyncError: $tagsSyncError, ')
+          ..write('reclaimedAt: $reclaimedAt')
           ..write(')'))
         .toString();
   }
@@ -13338,6 +13679,7 @@ class Order extends DataClass implements Insertable<Order> {
     tagIds,
     tagsSynced,
     tagsSyncError,
+    reclaimedAt,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -13390,7 +13732,8 @@ class Order extends DataClass implements Insertable<Order> {
           other.isSynced == this.isSynced &&
           other.tagIds == this.tagIds &&
           other.tagsSynced == this.tagsSynced &&
-          other.tagsSyncError == this.tagsSyncError);
+          other.tagsSyncError == this.tagsSyncError &&
+          other.reclaimedAt == this.reclaimedAt);
 }
 
 class OrdersCompanion extends UpdateCompanion<Order> {
@@ -13442,6 +13785,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
   final Value<String?> tagIds;
   final Value<bool> tagsSynced;
   final Value<String?> tagsSyncError;
+  final Value<DateTime?> reclaimedAt;
   const OrdersCompanion({
     this.id = const Value.absent(),
     this.code = const Value.absent(),
@@ -13491,6 +13835,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.tagIds = const Value.absent(),
     this.tagsSynced = const Value.absent(),
     this.tagsSyncError = const Value.absent(),
+    this.reclaimedAt = const Value.absent(),
   });
   OrdersCompanion.insert({
     this.id = const Value.absent(),
@@ -13541,6 +13886,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.tagIds = const Value.absent(),
     this.tagsSynced = const Value.absent(),
     this.tagsSyncError = const Value.absent(),
+    this.reclaimedAt = const Value.absent(),
   }) : code = Value(code);
   static Insertable<Order> custom({
     Expression<int>? id,
@@ -13591,6 +13937,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Expression<String>? tagIds,
     Expression<bool>? tagsSynced,
     Expression<String>? tagsSyncError,
+    Expression<DateTime>? reclaimedAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -13643,6 +13990,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       if (tagIds != null) 'tag_ids': tagIds,
       if (tagsSynced != null) 'tags_synced': tagsSynced,
       if (tagsSyncError != null) 'tags_sync_error': tagsSyncError,
+      if (reclaimedAt != null) 'reclaimed_at': reclaimedAt,
     });
   }
 
@@ -13695,6 +14043,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Value<String?>? tagIds,
     Value<bool>? tagsSynced,
     Value<String?>? tagsSyncError,
+    Value<DateTime?>? reclaimedAt,
   }) {
     return OrdersCompanion(
       id: id ?? this.id,
@@ -13747,6 +14096,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       tagIds: tagIds ?? this.tagIds,
       tagsSynced: tagsSynced ?? this.tagsSynced,
       tagsSyncError: tagsSyncError ?? this.tagsSyncError,
+      reclaimedAt: reclaimedAt ?? this.reclaimedAt,
     );
   }
 
@@ -13901,6 +14251,9 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     if (tagsSyncError.present) {
       map['tags_sync_error'] = Variable<String>(tagsSyncError.value);
     }
+    if (reclaimedAt.present) {
+      map['reclaimed_at'] = Variable<DateTime>(reclaimedAt.value);
+    }
     return map;
   }
 
@@ -13954,7 +14307,8 @@ class OrdersCompanion extends UpdateCompanion<Order> {
           ..write('isSynced: $isSynced, ')
           ..write('tagIds: $tagIds, ')
           ..write('tagsSynced: $tagsSynced, ')
-          ..write('tagsSyncError: $tagsSyncError')
+          ..write('tagsSyncError: $tagsSyncError, ')
+          ..write('reclaimedAt: $reclaimedAt')
           ..write(')'))
         .toString();
   }
@@ -14165,6 +14519,33 @@ class $OrderProductsTable extends OrderProducts
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _toFollowMeta = const VerificationMeta(
+    'toFollow',
+  );
+  @override
+  late final GeneratedColumn<bool> toFollow = GeneratedColumn<bool>(
+    'to_follow',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("to_follow" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _followReleasedAtMeta = const VerificationMeta(
+    'followReleasedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> followReleasedAt =
+      GeneratedColumn<DateTime>(
+        'follow_released_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _kdsPrintedAtMeta = const VerificationMeta(
     'kdsPrintedAt',
   );
@@ -14332,6 +14713,8 @@ class $OrderProductsTable extends OrderProducts
     note,
     state,
     courseNo,
+    toFollow,
+    followReleasedAt,
     kdsPrintedAt,
     kdsPrintedQuantity,
     orderTicketPrintedQuantity,
@@ -14479,6 +14862,21 @@ class $OrderProductsTable extends OrderProducts
       context.handle(
         _courseNoMeta,
         courseNo.isAcceptableOrUnknown(data['course_no']!, _courseNoMeta),
+      );
+    }
+    if (data.containsKey('to_follow')) {
+      context.handle(
+        _toFollowMeta,
+        toFollow.isAcceptableOrUnknown(data['to_follow']!, _toFollowMeta),
+      );
+    }
+    if (data.containsKey('follow_released_at')) {
+      context.handle(
+        _followReleasedAtMeta,
+        followReleasedAt.isAcceptableOrUnknown(
+          data['follow_released_at']!,
+          _followReleasedAtMeta,
+        ),
       );
     }
     if (data.containsKey('kds_printed_at')) {
@@ -14655,6 +15053,14 @@ class $OrderProductsTable extends OrderProducts
         DriftSqlType.int,
         data['${effectivePrefix}course_no'],
       ),
+      toFollow: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}to_follow'],
+      )!,
+      followReleasedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}follow_released_at'],
+      ),
       kdsPrintedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}kds_printed_at'],
@@ -14757,6 +15163,15 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
   /// An integer rather than a name so the sections sort themselves: starters
   /// print above mains whatever language the till is in.
   final int? courseNo;
+
+  /// "À suivre": the line is rung up now but the kitchen must not start it
+  /// until a Suite releases it. The alternative to courses (E/P/D) — a shop
+  /// works in one or the other, never both (see `AppSettings.aSuivreEnabled`).
+  final bool toFollow;
+
+  /// When a Suite released this à-suivre line. Null on a line still waiting
+  /// (and on every line that was never à suivre).
+  final DateTime? followReleasedAt;
   final DateTime? kdsPrintedAt;
   final double kdsPrintedQuantity;
 
@@ -14814,6 +15229,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     this.note,
     required this.state,
     this.courseNo,
+    required this.toFollow,
+    this.followReleasedAt,
     this.kdsPrintedAt,
     required this.kdsPrintedQuantity,
     required this.orderTicketPrintedQuantity,
@@ -14866,6 +15283,10 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     map['state'] = Variable<String>(state);
     if (!nullToAbsent || courseNo != null) {
       map['course_no'] = Variable<int>(courseNo);
+    }
+    map['to_follow'] = Variable<bool>(toFollow);
+    if (!nullToAbsent || followReleasedAt != null) {
+      map['follow_released_at'] = Variable<DateTime>(followReleasedAt);
     }
     if (!nullToAbsent || kdsPrintedAt != null) {
       map['kds_printed_at'] = Variable<DateTime>(kdsPrintedAt);
@@ -14937,6 +15358,10 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       courseNo: courseNo == null && nullToAbsent
           ? const Value.absent()
           : Value(courseNo),
+      toFollow: Value(toFollow),
+      followReleasedAt: followReleasedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(followReleasedAt),
       kdsPrintedAt: kdsPrintedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(kdsPrintedAt),
@@ -14995,6 +15420,10 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       note: serializer.fromJson<String?>(json['note']),
       state: serializer.fromJson<String>(json['state']),
       courseNo: serializer.fromJson<int?>(json['courseNo']),
+      toFollow: serializer.fromJson<bool>(json['toFollow']),
+      followReleasedAt: serializer.fromJson<DateTime?>(
+        json['followReleasedAt'],
+      ),
       kdsPrintedAt: serializer.fromJson<DateTime?>(json['kdsPrintedAt']),
       kdsPrintedQuantity: serializer.fromJson<double>(
         json['kdsPrintedQuantity'],
@@ -15036,6 +15465,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       'note': serializer.toJson<String?>(note),
       'state': serializer.toJson<String>(state),
       'courseNo': serializer.toJson<int?>(courseNo),
+      'toFollow': serializer.toJson<bool>(toFollow),
+      'followReleasedAt': serializer.toJson<DateTime?>(followReleasedAt),
       'kdsPrintedAt': serializer.toJson<DateTime?>(kdsPrintedAt),
       'kdsPrintedQuantity': serializer.toJson<double>(kdsPrintedQuantity),
       'orderTicketPrintedQuantity': serializer.toJson<double>(
@@ -15073,6 +15504,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     Value<String?> note = const Value.absent(),
     String? state,
     Value<int?> courseNo = const Value.absent(),
+    bool? toFollow,
+    Value<DateTime?> followReleasedAt = const Value.absent(),
     Value<DateTime?> kdsPrintedAt = const Value.absent(),
     double? kdsPrintedQuantity,
     double? orderTicketPrintedQuantity,
@@ -15107,6 +15540,10 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     note: note.present ? note.value : this.note,
     state: state ?? this.state,
     courseNo: courseNo.present ? courseNo.value : this.courseNo,
+    toFollow: toFollow ?? this.toFollow,
+    followReleasedAt: followReleasedAt.present
+        ? followReleasedAt.value
+        : this.followReleasedAt,
     kdsPrintedAt: kdsPrintedAt.present ? kdsPrintedAt.value : this.kdsPrintedAt,
     kdsPrintedQuantity: kdsPrintedQuantity ?? this.kdsPrintedQuantity,
     orderTicketPrintedQuantity:
@@ -15152,6 +15589,10 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       note: data.note.present ? data.note.value : this.note,
       state: data.state.present ? data.state.value : this.state,
       courseNo: data.courseNo.present ? data.courseNo.value : this.courseNo,
+      toFollow: data.toFollow.present ? data.toFollow.value : this.toFollow,
+      followReleasedAt: data.followReleasedAt.present
+          ? data.followReleasedAt.value
+          : this.followReleasedAt,
       kdsPrintedAt: data.kdsPrintedAt.present
           ? data.kdsPrintedAt.value
           : this.kdsPrintedAt,
@@ -15203,6 +15644,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
           ..write('note: $note, ')
           ..write('state: $state, ')
           ..write('courseNo: $courseNo, ')
+          ..write('toFollow: $toFollow, ')
+          ..write('followReleasedAt: $followReleasedAt, ')
           ..write('kdsPrintedAt: $kdsPrintedAt, ')
           ..write('kdsPrintedQuantity: $kdsPrintedQuantity, ')
           ..write('orderTicketPrintedQuantity: $orderTicketPrintedQuantity, ')
@@ -15240,6 +15683,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     note,
     state,
     courseNo,
+    toFollow,
+    followReleasedAt,
     kdsPrintedAt,
     kdsPrintedQuantity,
     orderTicketPrintedQuantity,
@@ -15276,6 +15721,8 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
           other.note == this.note &&
           other.state == this.state &&
           other.courseNo == this.courseNo &&
+          other.toFollow == this.toFollow &&
+          other.followReleasedAt == this.followReleasedAt &&
           other.kdsPrintedAt == this.kdsPrintedAt &&
           other.kdsPrintedQuantity == this.kdsPrintedQuantity &&
           other.orderTicketPrintedQuantity == this.orderTicketPrintedQuantity &&
@@ -15310,6 +15757,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
   final Value<String?> note;
   final Value<String> state;
   final Value<int?> courseNo;
+  final Value<bool> toFollow;
+  final Value<DateTime?> followReleasedAt;
   final Value<DateTime?> kdsPrintedAt;
   final Value<double> kdsPrintedQuantity;
   final Value<double> orderTicketPrintedQuantity;
@@ -15342,6 +15791,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     this.note = const Value.absent(),
     this.state = const Value.absent(),
     this.courseNo = const Value.absent(),
+    this.toFollow = const Value.absent(),
+    this.followReleasedAt = const Value.absent(),
     this.kdsPrintedAt = const Value.absent(),
     this.kdsPrintedQuantity = const Value.absent(),
     this.orderTicketPrintedQuantity = const Value.absent(),
@@ -15375,6 +15826,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     this.note = const Value.absent(),
     this.state = const Value.absent(),
     this.courseNo = const Value.absent(),
+    this.toFollow = const Value.absent(),
+    this.followReleasedAt = const Value.absent(),
     this.kdsPrintedAt = const Value.absent(),
     this.kdsPrintedQuantity = const Value.absent(),
     this.orderTicketPrintedQuantity = const Value.absent(),
@@ -15410,6 +15863,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     Expression<String>? note,
     Expression<String>? state,
     Expression<int>? courseNo,
+    Expression<bool>? toFollow,
+    Expression<DateTime>? followReleasedAt,
     Expression<DateTime>? kdsPrintedAt,
     Expression<double>? kdsPrintedQuantity,
     Expression<double>? orderTicketPrintedQuantity,
@@ -15444,6 +15899,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
       if (note != null) 'note': note,
       if (state != null) 'state': state,
       if (courseNo != null) 'course_no': courseNo,
+      if (toFollow != null) 'to_follow': toFollow,
+      if (followReleasedAt != null) 'follow_released_at': followReleasedAt,
       if (kdsPrintedAt != null) 'kds_printed_at': kdsPrintedAt,
       if (kdsPrintedQuantity != null)
         'kds_printed_quantity': kdsPrintedQuantity,
@@ -15481,6 +15938,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     Value<String?>? note,
     Value<String>? state,
     Value<int?>? courseNo,
+    Value<bool>? toFollow,
+    Value<DateTime?>? followReleasedAt,
     Value<DateTime?>? kdsPrintedAt,
     Value<double>? kdsPrintedQuantity,
     Value<double>? orderTicketPrintedQuantity,
@@ -15514,6 +15973,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
       note: note ?? this.note,
       state: state ?? this.state,
       courseNo: courseNo ?? this.courseNo,
+      toFollow: toFollow ?? this.toFollow,
+      followReleasedAt: followReleasedAt ?? this.followReleasedAt,
       kdsPrintedAt: kdsPrintedAt ?? this.kdsPrintedAt,
       kdsPrintedQuantity: kdsPrintedQuantity ?? this.kdsPrintedQuantity,
       orderTicketPrintedQuantity:
@@ -15590,6 +16051,12 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     if (courseNo.present) {
       map['course_no'] = Variable<int>(courseNo.value);
     }
+    if (toFollow.present) {
+      map['to_follow'] = Variable<bool>(toFollow.value);
+    }
+    if (followReleasedAt.present) {
+      map['follow_released_at'] = Variable<DateTime>(followReleasedAt.value);
+    }
     if (kdsPrintedAt.present) {
       map['kds_printed_at'] = Variable<DateTime>(kdsPrintedAt.value);
     }
@@ -15655,6 +16122,8 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
           ..write('note: $note, ')
           ..write('state: $state, ')
           ..write('courseNo: $courseNo, ')
+          ..write('toFollow: $toFollow, ')
+          ..write('followReleasedAt: $followReleasedAt, ')
           ..write('kdsPrintedAt: $kdsPrintedAt, ')
           ..write('kdsPrintedQuantity: $kdsPrintedQuantity, ')
           ..write('orderTicketPrintedQuantity: $orderTicketPrintedQuantity, ')
@@ -35114,6 +35583,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $AreasTable areas = $AreasTable(this);
   late final $AreaTablesTable areaTables = $AreaTablesTable(this);
+  late final $FloorPlansTable floorPlans = $FloorPlansTable(this);
   late final $StationsTable stations = $StationsTable(this);
   late final $KiosksTable kiosks = $KiosksTable(this);
   late final $KDSsTable kDSs = $KDSsTable(this);
@@ -35187,6 +35657,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     serialConflicts,
     areas,
     areaTables,
+    floorPlans,
     stations,
     kiosks,
     kDSs,
@@ -39495,6 +39966,181 @@ typedef $$AreaTablesTableProcessedTableManager =
       AreaTable,
       PrefetchHooks Function()
     >;
+typedef $$FloorPlansTableCreateCompanionBuilder =
+    FloorPlansCompanion Function({
+      Value<int> areaId,
+      Value<int> sortIndex,
+      required String payload,
+      Value<DateTime> updatedAt,
+    });
+typedef $$FloorPlansTableUpdateCompanionBuilder =
+    FloorPlansCompanion Function({
+      Value<int> areaId,
+      Value<int> sortIndex,
+      Value<String> payload,
+      Value<DateTime> updatedAt,
+    });
+
+class $$FloorPlansTableFilterComposer
+    extends Composer<_$AppDatabase, $FloorPlansTable> {
+  $$FloorPlansTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get areaId => $composableBuilder(
+    column: $table.areaId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$FloorPlansTableOrderingComposer
+    extends Composer<_$AppDatabase, $FloorPlansTable> {
+  $$FloorPlansTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get areaId => $composableBuilder(
+    column: $table.areaId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get payload => $composableBuilder(
+    column: $table.payload,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$FloorPlansTableAnnotationComposer
+    extends Composer<_$AppDatabase, $FloorPlansTable> {
+  $$FloorPlansTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get areaId =>
+      $composableBuilder(column: $table.areaId, builder: (column) => column);
+
+  GeneratedColumn<int> get sortIndex =>
+      $composableBuilder(column: $table.sortIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get payload =>
+      $composableBuilder(column: $table.payload, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$FloorPlansTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $FloorPlansTable,
+          FloorPlanRow,
+          $$FloorPlansTableFilterComposer,
+          $$FloorPlansTableOrderingComposer,
+          $$FloorPlansTableAnnotationComposer,
+          $$FloorPlansTableCreateCompanionBuilder,
+          $$FloorPlansTableUpdateCompanionBuilder,
+          (
+            FloorPlanRow,
+            BaseReferences<_$AppDatabase, $FloorPlansTable, FloorPlanRow>,
+          ),
+          FloorPlanRow,
+          PrefetchHooks Function()
+        > {
+  $$FloorPlansTableTableManager(_$AppDatabase db, $FloorPlansTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$FloorPlansTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$FloorPlansTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$FloorPlansTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> areaId = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                Value<String> payload = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => FloorPlansCompanion(
+                areaId: areaId,
+                sortIndex: sortIndex,
+                payload: payload,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> areaId = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                required String payload,
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => FloorPlansCompanion.insert(
+                areaId: areaId,
+                sortIndex: sortIndex,
+                payload: payload,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$FloorPlansTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $FloorPlansTable,
+      FloorPlanRow,
+      $$FloorPlansTableFilterComposer,
+      $$FloorPlansTableOrderingComposer,
+      $$FloorPlansTableAnnotationComposer,
+      $$FloorPlansTableCreateCompanionBuilder,
+      $$FloorPlansTableUpdateCompanionBuilder,
+      (
+        FloorPlanRow,
+        BaseReferences<_$AppDatabase, $FloorPlansTable, FloorPlanRow>,
+      ),
+      FloorPlanRow,
+      PrefetchHooks Function()
+    >;
 typedef $$StationsTableCreateCompanionBuilder =
     StationsCompanion Function({
       Value<int> id,
@@ -40763,6 +41409,7 @@ typedef $$OrdersTableCreateCompanionBuilder =
       Value<String?> tagIds,
       Value<bool> tagsSynced,
       Value<String?> tagsSyncError,
+      Value<DateTime?> reclaimedAt,
     });
 typedef $$OrdersTableUpdateCompanionBuilder =
     OrdersCompanion Function({
@@ -40814,6 +41461,7 @@ typedef $$OrdersTableUpdateCompanionBuilder =
       Value<String?> tagIds,
       Value<bool> tagsSynced,
       Value<String?> tagsSyncError,
+      Value<DateTime?> reclaimedAt,
     });
 
 final class $$OrdersTableReferences
@@ -41123,6 +41771,11 @@ class $$OrdersTableFilterComposer
 
   ColumnFilters<String> get tagsSyncError => $composableBuilder(
     column: $table.tagsSyncError,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get reclaimedAt => $composableBuilder(
+    column: $table.reclaimedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41450,6 +42103,11 @@ class $$OrdersTableOrderingComposer
     column: $table.tagsSyncError,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get reclaimedAt => $composableBuilder(
+    column: $table.reclaimedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$OrdersTableAnnotationComposer
@@ -41649,6 +42307,11 @@ class $$OrdersTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<DateTime> get reclaimedAt => $composableBuilder(
+    column: $table.reclaimedAt,
+    builder: (column) => column,
+  );
+
   Expression<T> ticketsRefs<T extends Object>(
     Expression<T> Function($$TicketsTableAnnotationComposer a) f,
   ) {
@@ -41806,6 +42469,7 @@ class $$OrdersTableTableManager
                 Value<String?> tagIds = const Value.absent(),
                 Value<bool> tagsSynced = const Value.absent(),
                 Value<String?> tagsSyncError = const Value.absent(),
+                Value<DateTime?> reclaimedAt = const Value.absent(),
               }) => OrdersCompanion(
                 id: id,
                 code: code,
@@ -41855,6 +42519,7 @@ class $$OrdersTableTableManager
                 tagIds: tagIds,
                 tagsSynced: tagsSynced,
                 tagsSyncError: tagsSyncError,
+                reclaimedAt: reclaimedAt,
               ),
           createCompanionCallback:
               ({
@@ -41907,6 +42572,7 @@ class $$OrdersTableTableManager
                 Value<String?> tagIds = const Value.absent(),
                 Value<bool> tagsSynced = const Value.absent(),
                 Value<String?> tagsSyncError = const Value.absent(),
+                Value<DateTime?> reclaimedAt = const Value.absent(),
               }) => OrdersCompanion.insert(
                 id: id,
                 code: code,
@@ -41956,6 +42622,7 @@ class $$OrdersTableTableManager
                 tagIds: tagIds,
                 tagsSynced: tagsSynced,
                 tagsSyncError: tagsSyncError,
+                reclaimedAt: reclaimedAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -42076,6 +42743,8 @@ typedef $$OrderProductsTableCreateCompanionBuilder =
       Value<String?> note,
       Value<String> state,
       Value<int?> courseNo,
+      Value<bool> toFollow,
+      Value<DateTime?> followReleasedAt,
       Value<DateTime?> kdsPrintedAt,
       Value<double> kdsPrintedQuantity,
       Value<double> orderTicketPrintedQuantity,
@@ -42110,6 +42779,8 @@ typedef $$OrderProductsTableUpdateCompanionBuilder =
       Value<String?> note,
       Value<String> state,
       Value<int?> courseNo,
+      Value<bool> toFollow,
+      Value<DateTime?> followReleasedAt,
       Value<DateTime?> kdsPrintedAt,
       Value<double> kdsPrintedQuantity,
       Value<double> orderTicketPrintedQuantity,
@@ -42221,6 +42892,16 @@ class $$OrderProductsTableFilterComposer
 
   ColumnFilters<int> get courseNo => $composableBuilder(
     column: $table.courseNo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get toFollow => $composableBuilder(
+    column: $table.toFollow,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get followReleasedAt => $composableBuilder(
+    column: $table.followReleasedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -42389,6 +43070,16 @@ class $$OrderProductsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get toFollow => $composableBuilder(
+    column: $table.toFollow,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get followReleasedAt => $composableBuilder(
+    column: $table.followReleasedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get kdsPrintedAt => $composableBuilder(
     column: $table.kdsPrintedAt,
     builder: (column) => ColumnOrderings(column),
@@ -42528,6 +43219,14 @@ class $$OrderProductsTableAnnotationComposer
   GeneratedColumn<int> get courseNo =>
       $composableBuilder(column: $table.courseNo, builder: (column) => column);
 
+  GeneratedColumn<bool> get toFollow =>
+      $composableBuilder(column: $table.toFollow, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get followReleasedAt => $composableBuilder(
+    column: $table.followReleasedAt,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get kdsPrintedAt => $composableBuilder(
     column: $table.kdsPrintedAt,
     builder: (column) => column,
@@ -42631,6 +43330,8 @@ class $$OrderProductsTableTableManager
                 Value<String?> note = const Value.absent(),
                 Value<String> state = const Value.absent(),
                 Value<int?> courseNo = const Value.absent(),
+                Value<bool> toFollow = const Value.absent(),
+                Value<DateTime?> followReleasedAt = const Value.absent(),
                 Value<DateTime?> kdsPrintedAt = const Value.absent(),
                 Value<double> kdsPrintedQuantity = const Value.absent(),
                 Value<double> orderTicketPrintedQuantity = const Value.absent(),
@@ -42663,6 +43364,8 @@ class $$OrderProductsTableTableManager
                 note: note,
                 state: state,
                 courseNo: courseNo,
+                toFollow: toFollow,
+                followReleasedAt: followReleasedAt,
                 kdsPrintedAt: kdsPrintedAt,
                 kdsPrintedQuantity: kdsPrintedQuantity,
                 orderTicketPrintedQuantity: orderTicketPrintedQuantity,
@@ -42697,6 +43400,8 @@ class $$OrderProductsTableTableManager
                 Value<String?> note = const Value.absent(),
                 Value<String> state = const Value.absent(),
                 Value<int?> courseNo = const Value.absent(),
+                Value<bool> toFollow = const Value.absent(),
+                Value<DateTime?> followReleasedAt = const Value.absent(),
                 Value<DateTime?> kdsPrintedAt = const Value.absent(),
                 Value<double> kdsPrintedQuantity = const Value.absent(),
                 Value<double> orderTicketPrintedQuantity = const Value.absent(),
@@ -42729,6 +43434,8 @@ class $$OrderProductsTableTableManager
                 note: note,
                 state: state,
                 courseNo: courseNo,
+                toFollow: toFollow,
+                followReleasedAt: followReleasedAt,
                 kdsPrintedAt: kdsPrintedAt,
                 kdsPrintedQuantity: kdsPrintedQuantity,
                 orderTicketPrintedQuantity: orderTicketPrintedQuantity,
@@ -52704,6 +53411,8 @@ class $AppDatabaseManager {
       $$AreasTableTableManager(_db, _db.areas);
   $$AreaTablesTableTableManager get areaTables =>
       $$AreaTablesTableTableManager(_db, _db.areaTables);
+  $$FloorPlansTableTableManager get floorPlans =>
+      $$FloorPlansTableTableManager(_db, _db.floorPlans);
   $$StationsTableTableManager get stations =>
       $$StationsTableTableManager(_db, _db.stations);
   $$KiosksTableTableManager get kiosks =>

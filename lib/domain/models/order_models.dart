@@ -25,6 +25,17 @@ class OrderItem {
   /// more than one course.
   final int? courseNo;
 
+  /// "À suivre": rung up now, started by the kitchen only after a Suite.
+  /// See `OrderProducts.toFollow`.
+  final bool toFollow;
+
+  /// When a Suite released this line; null while it still waits.
+  final DateTime? followReleasedAt;
+
+  /// Still waiting for its Suite. Paid lines never wait: they are settled.
+  bool get awaitingSuite =>
+      toFollow && followReleasedAt == null && ticketId == null;
+
   final int? ticketId; // null = not paid, number = ticket ID (paid)
   final double discount; // discount amount per item
   final double manualDiscount; // manual discount amount per item
@@ -84,6 +95,8 @@ class OrderItem {
     this.components = const [],
     this.note,
     this.courseNo,
+    this.toFollow = false,
+    this.followReleasedAt,
     this.ticketId,
     this.discount = 0.0,
     this.manualDiscount = 0.0,
@@ -149,6 +162,8 @@ class OrderItem {
     String? note,
     int? courseNo,
     bool clearCourse = false,
+    bool? toFollow,
+    DateTime? followReleasedAt,
     int? ticketId,
     double? discount,
     double? manualDiscount,
@@ -183,6 +198,8 @@ class OrderItem {
       // has to be reachable from "plat", and `courseNo ?? this.courseNo`
       // could never express it.
       courseNo: clearCourse ? null : (courseNo ?? this.courseNo),
+      toFollow: toFollow ?? this.toFollow,
+      followReleasedAt: followReleasedAt ?? this.followReleasedAt,
       ticketId: ticketId ?? this.ticketId,
       discount: discount ?? this.discount,
       manualDiscount: manualDiscount ?? this.manualDiscount,
@@ -226,6 +243,8 @@ class OrderItem {
       }).toList(),
       'note': note,
       'courseNo': courseNo,
+      'toFollow': toFollow,
+      'followReleasedAt': followReleasedAt?.toIso8601String(),
       'ticketId': ticketId,
       'discount': discount,
       'tva': tva,

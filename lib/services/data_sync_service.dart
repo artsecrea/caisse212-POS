@@ -2,6 +2,7 @@ import 'package:dio/dio.dart' show DioException, DioExceptionType;
 import '../utils/order_reference.dart';
 import 'package:drift/drift.dart';
 import '../domain/models/component_rules.dart' show encodeVisibleWhen;
+import '../domain/models/floor_plan.dart';
 import '../domain/models/serial_conflict.dart';
 import '../domain/models/reservation_models.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -322,6 +323,7 @@ class DataSyncService {
       await syncOrderTagCatalogue();
       await syncExpenseCategories();
       await syncSalesChannels();
+      await syncFloorPlans();
       final users = await _apiService.fetchUsers();
 
       onProgress?.call('Fetching categories...', 0.12);
@@ -2565,6 +2567,46 @@ class DataSyncService {
       );
       await _reconcileDeletes(_database.areas.actualTableName, _idsOf(areas));
     });
+    // `sync_areas` is also what the back office sends after a plan save.
+    await syncFloorPlans();
+  }
+
+  /// Pull the floor plans and replace the local copy. Never throws: a plan is
+  /// drawing around the table list, and a failed pull keeps the last one.
+  ///
+  /// Kept as they are when the backend has no plans endpoint (404) or answers
+  /// an empty list while the till has plans — the same suspicious-empty guard
+  /// the table sync uses, since a stripped header returns `[]` too.
+  Future<void> syncFloorPlans() async {
+    try {
+      final raw = await _apiService.fetchFloorPlans();
+      if (raw == null) return;
+      final entries = <({int areaId, String payload})>[
+        for (final e in raw)
+          if (e is Map && FloorPlan.fromJson(e) != null)
+            (areaId: FloorPlan.fromJson(e)!.areaId, payload: jsonEncode(e)),
+      ];
+      final local = await _database.select(_database.floorPlans).get();
+      if (entries.isEmpty && local.isNotEmpty) {
+        _logger.warning(
+            'Floor plans: server returned none, keeping ${local.length}');
+        return;
+      }
+      await _database.transaction(() async {
+        await _database.delete(_database.floorPlans).go();
+        for (var i = 0; i < entries.length; i++) {
+          await _database.into(_database.floorPlans).insertOnConflictUpdate(
+                FloorPlansCompanion.insert(
+                  areaId: Value(entries[i].areaId),
+                  sortIndex: Value(i),
+                  payload: entries[i].payload,
+                ),
+              );
+        }
+      });
+    } catch (e) {
+      _logger.warning('Floor plans skipped: $e');
+    }
   }
 
   /// Upload all unsynced local data to the server (sessions, orders, tickets,

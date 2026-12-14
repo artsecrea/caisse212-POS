@@ -254,6 +254,21 @@ class ActivityLogService {
         username: username,
       );
 
+  /// Records that the PIN/badge mode was paused until logout, on [byName]'s
+  /// password (the badge reader broke, someone forgot their PIN).
+  Future<void> logStaffModePaused({
+    int? userId,
+    String? username,
+    required String byName,
+  }) =>
+      log(
+        ActivityAction.staffSwitch,
+        'audit_staff_mode_paused',
+        [byName],
+        userId: userId,
+        username: username,
+      );
+
   /// Records that [username] gave [staffName] a badge (or took it back).
   Future<void> logStaffBadge({
     int? userId,

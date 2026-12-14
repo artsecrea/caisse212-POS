@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 
 import 'tables/category_table.dart';
+import 'tables/floor_plan_table.dart';
 import 'tables/product_table.dart';
 import 'tables/user_table.dart';
 import 'tables/component_table.dart';
@@ -70,6 +71,7 @@ part 'app_database.g.dart';
   SerialConflicts,
   Areas,
   AreaTables,
+  FloorPlans,
   Stations,
   Kiosks,
   KDSs,
@@ -143,7 +145,7 @@ class AppDatabase extends _$AppDatabase {
   ];
 
   @override
-  int get schemaVersion => 71;
+  int get schemaVersion => 73;
 
   @override
   MigrationStrategy get migration {
@@ -1196,6 +1198,24 @@ class AppDatabase extends _$AppDatabase {
               await customStatement(ddl);
             } catch (e) {/* may already exist */}
           }
+        }
+        if (from < 72) {
+          // "À suivre" lines released by Suite, and the last Réclame.
+          for (final ddl in const [
+            'ALTER TABLE order_products ADD COLUMN to_follow INTEGER NOT NULL DEFAULT 0 CHECK (to_follow IN (0, 1));',
+            'ALTER TABLE order_products ADD COLUMN follow_released_at TEXT NULL;',
+            'ALTER TABLE orders ADD COLUMN reclaimed_at TEXT NULL;',
+          ]) {
+            try {
+              await customStatement(ddl);
+            } catch (e) {/* may already exist */}
+          }
+        }
+        if (from < 73) {
+          // Floor plans cached for the table picker (GET /pos/floor-plans).
+          try {
+            await m.createTable(floorPlans);
+          } catch (e) {/* may already exist */}
         }
       },
     );

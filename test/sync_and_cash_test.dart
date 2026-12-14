@@ -318,7 +318,14 @@ void main() {
       await db.customStatement(
           'SELECT staff_pin, staff_badge, user_id '
           'FROM waiters LIMIT 0');
-      expect(db.schemaVersion, 71);
+      // À suivre lines and the last Réclame (v72).
+      await db.customStatement(
+          'SELECT to_follow, follow_released_at FROM order_products LIMIT 0');
+      await db.customStatement('SELECT reclaimed_at FROM orders LIMIT 0');
+      // Floor plans cached for the table picker (v73).
+      await db.customStatement(
+          'SELECT area_id, sort_index, payload FROM floor_plans LIMIT 0');
+      expect(db.schemaVersion, 73);
     });
   });
 }

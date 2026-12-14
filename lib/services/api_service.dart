@@ -1773,6 +1773,24 @@ class ApiService {
     }
   }
 
+  /// Floor plans of every area of the terminal's business, shared areas
+  /// included (GET /pos/floor-plans). The raw list, parsed by `FloorPlan`.
+  ///
+  /// Null when the backend does not serve plans yet (404): the caller keeps
+  /// whatever it has, and the picker simply offers no plan.
+  Future<List<dynamic>?> fetchFloorPlans() async {
+    try {
+      final response = await _dio.get('/pos/floor-plans');
+      if (response.statusCode == 200 && response.data is List) {
+        return response.data as List<dynamic>;
+      }
+      return null;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   /// Fetch tables from server
   Future<List<Map<String, dynamic>>> fetchTables() async {
     try {

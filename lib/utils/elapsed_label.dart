@@ -28,7 +28,10 @@ void registerElapsedLocales() {
   _registered = true;
   timeago.setLocaleMessages('en_short', timeago.EnShortMessages());
   timeago.setLocaleMessages('fr', timeago.FrMessages());
-  timeago.setLocaleMessages('fr_short', timeago.FrShortMessages());
+  // Not timeago's FrShortMessages: despite the name it is prose ("il y a
+  // moins d'une minute"), wide enough to crush the product name and spill over
+  // the price and note button on a panel row.
+  timeago.setLocaleMessages('fr_short', _FrCompactMessages());
   timeago.setLocaleMessages('ar', timeago.ArMessages());
   timeago.setLocaleMessages('ar_short', timeago.ArShortMessages());
   timeago.setLocaleMessages('es', timeago.EsMessages());
@@ -75,4 +78,40 @@ String _shortLocale(String locale) {
   const supported = {'en', 'fr', 'ar', 'es'};
   final base = locale.split(RegExp('[_-]')).first.toLowerCase();
   return supported.contains(base) ? '${base}_short' : 'en_short';
+}
+
+/// French in the same register as English's short form: "5 min", "2 h".
+class _FrCompactMessages implements timeago.LookupMessages {
+  @override
+  String prefixAgo() => '';
+  @override
+  String prefixFromNow() => '';
+  @override
+  String suffixAgo() => '';
+  @override
+  String suffixFromNow() => '';
+  @override
+  String lessThanOneMinute(int seconds) => '<1 min';
+  @override
+  String aboutAMinute(int minutes) => '1 min';
+  @override
+  String minutes(int minutes) => '$minutes min';
+  @override
+  String aboutAnHour(int minutes) => '~1 h';
+  @override
+  String hours(int hours) => '$hours h';
+  @override
+  String aDay(int hours) => '1 j';
+  @override
+  String days(int days) => '$days j';
+  @override
+  String aboutAMonth(int days) => '1 mois';
+  @override
+  String months(int months) => '$months mois';
+  @override
+  String aboutAYear(int year) => '1 an';
+  @override
+  String years(int years) => '$years ans';
+  @override
+  String wordSeparator() => ' ';
 }

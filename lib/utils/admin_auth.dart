@@ -81,6 +81,22 @@ Future<AdminElevation?> verifyAdminCredentials(
   }
 }
 
+/// Whether [password] opens [user]: the synced hash, then this device's
+/// custom hash, then the master password (`viaMaster`). Any failure, a
+/// malformed hash included, is a plain no.
+({bool ok, bool viaMaster}) checkUserPassword(
+    User user, String password, SharedPreferences prefs) {
+  if (password.isEmpty) return (ok: false, viaMaster: false);
+  for (final hash in [user.password, prefs.getString('custom_password_${user.id}')]) {
+    if (hash == null || hash.isEmpty) continue;
+    try {
+      if (BCrypt.checkpw(password, hash)) return (ok: true, viaMaster: false);
+    } catch (_) {/* malformed hash */}
+  }
+  if (masterPasswordAccepted(password)) return (ok: true, viaMaster: true);
+  return (ok: false, viaMaster: false);
+}
+
 /// Whether a DB [User] row grants [permission] (admin type, exact token, or a
 /// `:*` wildcard prefix). Mirrors `PermissionService.hasPermission` for a raw
 /// row (no logged-in context).

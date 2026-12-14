@@ -9,6 +9,7 @@ import '../../utils/app_localizations.dart';
 import '../../utils/currency_formatter.dart';
 import '../../data/database/app_database.dart' as db;
 import 'call_waiter_dialog.dart';
+import 'floor_plan_view.dart';
 import 'keypad_field.dart';
 import '../../utils/snackbar_helper.dart';
 
@@ -49,6 +50,11 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
   }
 
   bool _isGridView = true;
+
+  /// The back office's floor plan instead of the grid/list. Remembered for
+  /// the rest of the run: a floor that works from its plan opens on it.
+  static bool _lastPlanView = false;
+  bool _planView = _lastPlanView;
   String _searchQuery = '';
   String _filterOption = 'all'; // all, withOrder, withoutOrder
   int? _selectedAreaId; // null means "All Areas"
@@ -446,6 +452,28 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
                   );
                 }),
                 const SizedBox(width: 8),
+                // Plan view — only once a backend that serves plans has
+                // synced at least one.
+                if (ref.watch(floorPlansProvider).valueOrNull?.isNotEmpty ??
+                    false) ...[
+                  IconButton(
+                    icon: Icon(
+                      Icons.map_outlined,
+                      color: _planView
+                          ? Theme.of(context).colorScheme.onPrimary
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                    onPressed: () => setState(
+                        () => _planView = _lastPlanView = !_planView),
+                    tooltip: l10n.translate('floor_plan'),
+                    style: IconButton.styleFrom(
+                      backgroundColor: _planView
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.surfaceContainerHighest,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 IconButton(
                   icon: Icon(
                     _isGridView ? Icons.view_list : Icons.grid_view,
@@ -454,6 +482,7 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
                   onPressed: () {
                     setState(() {
                       _isGridView = !_isGridView;
+                      _planView = _lastPlanView = false;
                     });
                   },
                   tooltip: _isGridView ? l10n.translate('switch_to_list_view') : l10n.translate('switch_to_grid_view'),
@@ -469,20 +498,62 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
 
             // Content
             Expanded(
-              child: _AvailableTablesTab(
+              child: _planView &&
+                      (ref.watch(floorPlansProvider).valueOrNull?.isNotEmpty ??
+                          false)
+                  ? FloorPlanView(
+                      initialAreaId: _selectedAreaId,
+                      matches: (t) => tableMatchesFilters(
+                        t,
+                        searchQuery: _searchQuery,
+                        filterOption: _filterOption,
+                        selectedWaiterId: _selectedWaiterId,
+                        waiterByOrder:
+                            ref.watch(orderWaiterIdsProvider).valueOrNull ??
+                                const <int, int>{},
+                      ),
+                      onSelect: (t) => _handleTableSelection(context, ref, t,
+                          transferMode: _transferMode),
+                    )
+                  : _AvailableTablesTab(
                 isGridView: _isGridView,
                 searchQuery: _searchQuery,
                 filterOption: _filterOption,
                 selectedAreaId: _selectedAreaId,
                 selectedWaiterId: _selectedWaiterId,
                 transferMode: _transferMode,
-              ),
+                    ),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// The picker's search / status / waiter filters, minus the area: the grid
+/// hides what fails them, the plan dims it.
+bool tableMatchesFilters(
+  db.AreaTable table, {
+  required String searchQuery,
+  required String filterOption,
+  required int? selectedWaiterId,
+  required Map<int, int> waiterByOrder,
+}) {
+  if (searchQuery.isNotEmpty &&
+      !table.name.toLowerCase().contains(searchQuery)) {
+    return false;
+  }
+  final hasOrder = table.orderId != null;
+  if (filterOption == 'withOrder' && !hasOrder) return false;
+  if (filterOption == 'withoutOrder' && hasOrder) return false;
+  // An empty table has no waiter, so it cannot match a named one.
+  if (selectedWaiterId != null) {
+    final orderId = table.orderId;
+    if (orderId == null) return false;
+    if (waiterByOrder[orderId] != selectedWaiterId) return false;
+  }
+  return true;
 }
 
 class _AvailableTablesTab extends ConsumerWidget {
