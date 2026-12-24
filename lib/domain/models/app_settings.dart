@@ -198,11 +198,6 @@ class AppSettings {
   /// product EN RUPTURE (or back).
   final bool waiterNotifyRupture;
 
-  /// Master switch for the client-side SSE listener (real-time push from the
-  /// remote server: new-order, order-state-changed, POS commands). Admin-only;
-  /// defaults to false so the connection stays off unless explicitly enabled.
-  final bool sseEnabled;
-
   // UI settings
   final bool enableSnackBars; // Enable/disable snack bar notifications globally
 
@@ -272,6 +267,10 @@ class AppSettings {
   /// the Suite.
   final bool aSuivreHoldUntilSuite;
 
+  /// How many "à suivre" rounds one order may hold (pulled open one by one on
+  /// the order panel). 3 covers entrée → plat → dessert after the aperitif.
+  final int aSuivreMaxRounds;
+
   /// Action-bar Suite and Réclame buttons. Only shown in à-suivre mode.
   final bool showSuiteButton;
   final bool showReclameButton;
@@ -297,6 +296,23 @@ class AppSettings {
   /// closing a cashier's session mid-shift is worse than one left open.
   final bool disableSessionAutoClose;
 
+  /// Cart protection (admin only, services/cart_lock.dart): refuse anything
+  /// that lowers the cart's total — removing or reducing a line, a cheaper
+  /// edit, a discount, a lower price — to whoever lacks the permission,
+  /// unless someone who holds it approves. Every such change is recorded and
+  /// printed on the X/Z either way. Off by default.
+  final bool cartLockEnabled;
+
+  /// Taking back the line just tapped is free for [cartUndoSeconds] seconds
+  /// (still recorded, as an undo). Never covers a discount or a price.
+  final bool cartUndoEnabled;
+  final int cartUndoSeconds;
+
+  /// Keep each user's cart and held carts on disk, written on every change,
+  /// so closing the app, a power cut or a logout cannot empty them. The user
+  /// gets them back at their next login; nobody else sees them.
+  final bool cartPersistPerUser;
+
   /// Offer to settle the session's unpaid orders as cash on a plain session
   /// close. Off leaves that question to the Z close alone.
   final bool unpaidPromptOnSessionClose;
@@ -319,6 +335,15 @@ class AppSettings {
   /// a Z is never closed by the clock.
   final bool zWarnPastCutoff;
   final String zWarnCutoffTime;
+
+  /// Opt-in: close the open Z by itself at [zClockCloseTime] (`HH:mm`, the
+  /// first one after the Z opened). Off by default: a Z normally closes only
+  /// when a person closes it.
+  final bool zClockCloseEnabled;
+  final String zClockCloseTime;
+
+  /// Print the auto-closed Z when the next person signs in.
+  final bool zClockClosePrintAtLogin;
 
 
 
@@ -420,6 +445,7 @@ class AppSettings {
 
   // On-screen keyboard settings
   final bool showOnscreenKeyboard; // Show/hide the on-screen soft keyboard
+  final bool tapSound; // Click sound on every touch
   final double onscreenKeyboardWidthFraction; // Width as fraction of screen width (0.25–1.0)
 
   // Product card size: 1=small, 2=medium, 3=large
@@ -593,7 +619,6 @@ class AppSettings {
     this.waiterNotifyReady = false,
     this.waiterNotifyCanceled = false,
     this.waiterNotifyRupture = false,
-    this.sseEnabled = true,
     this.enableSnackBars = false,
     this.enableCustomerDisplay = false,
     this.autoUpdate = false,
@@ -607,6 +632,7 @@ class AppSettings {
     this.coursesEnabled = false,
     this.aSuivreEnabled = false,
     this.aSuivreHoldUntilSuite = false,
+    this.aSuivreMaxRounds = 3,
     this.showSuiteButton = true,
     this.showReclameButton = true,
     this.printKitchenCancellations = true,
@@ -616,6 +642,10 @@ class AppSettings {
     this.printSalesByCashierOnClose = false,
     this.requireAdminToCloseUnbalanced = false,
     this.disableSessionAutoClose = true,
+    this.cartLockEnabled = false,
+    this.cartUndoEnabled = true,
+    this.cartUndoSeconds = 10,
+    this.cartPersistPerUser = true,
     this.unpaidPromptOnSessionClose = true,
     this.unpaidPromptOnZClose = true,
     this.allowZCloseWithUnpaid = true,
@@ -623,6 +653,9 @@ class AppSettings {
     this.zWarnOpenHours = 16,
     this.zWarnPastCutoff = true,
     this.zWarnCutoffTime = '04:00',
+    this.zClockCloseEnabled = false,
+    this.zClockCloseTime = '05:00',
+    this.zClockClosePrintAtLogin = true,
     this.printXOnSessionClose = true,
     this.printOrdersListOnClose = false,
     this.printDiscountsOnClose = false,
@@ -644,6 +677,7 @@ class AppSettings {
     this.maxSplitTickets = 10,
     this.agendaTimeStep = 60,
     this.showOnscreenKeyboard = true,
+    this.tapSound = true,
     this.onscreenKeyboardWidthFraction = 0.5,
     this.productCardSize = 2,
     this.productLabelOverlay = false,
@@ -721,7 +755,6 @@ class AppSettings {
     bool? waiterNotifyReady,
     bool? waiterNotifyCanceled,
     bool? waiterNotifyRupture,
-    bool? sseEnabled,
     bool? enableSnackBars,
     bool? enableCustomerDisplay,
     bool? autoUpdate,
@@ -735,6 +768,7 @@ class AppSettings {
     bool? coursesEnabled,
     bool? aSuivreEnabled,
     bool? aSuivreHoldUntilSuite,
+    int? aSuivreMaxRounds,
     bool? showSuiteButton,
     bool? showReclameButton,
     bool? printKitchenCancellations,
@@ -744,6 +778,10 @@ class AppSettings {
     bool? printSalesByCashierOnClose,
     bool? requireAdminToCloseUnbalanced,
     bool? disableSessionAutoClose,
+    bool? cartLockEnabled,
+    bool? cartUndoEnabled,
+    int? cartUndoSeconds,
+    bool? cartPersistPerUser,
     bool? unpaidPromptOnSessionClose,
     bool? unpaidPromptOnZClose,
     bool? allowZCloseWithUnpaid,
@@ -751,6 +789,9 @@ class AppSettings {
     int? zWarnOpenHours,
     bool? zWarnPastCutoff,
     String? zWarnCutoffTime,
+    bool? zClockCloseEnabled,
+    String? zClockCloseTime,
+    bool? zClockClosePrintAtLogin,
     bool? printXOnSessionClose,
     bool? printOrdersListOnClose,
     bool? printDiscountsOnClose,
@@ -772,6 +813,7 @@ class AppSettings {
     int? maxSplitTickets,
     int? agendaTimeStep,
     bool? showOnscreenKeyboard,
+    bool? tapSound,
     double? onscreenKeyboardWidthFraction,
     int? productCardSize,
     bool? productLabelOverlay,
@@ -856,7 +898,6 @@ class AppSettings {
       waiterNotifyReady: waiterNotifyReady ?? this.waiterNotifyReady,
       waiterNotifyCanceled: waiterNotifyCanceled ?? this.waiterNotifyCanceled,
       waiterNotifyRupture: waiterNotifyRupture ?? this.waiterNotifyRupture,
-      sseEnabled: sseEnabled ?? this.sseEnabled,
       enableSnackBars: enableSnackBars ?? this.enableSnackBars,
       enableCustomerDisplay: enableCustomerDisplay ?? this.enableCustomerDisplay,
       autoUpdate: autoUpdate ?? this.autoUpdate,
@@ -878,6 +919,7 @@ class AppSettings {
       aSuivreEnabled: aSuivreEnabled ?? this.aSuivreEnabled,
       aSuivreHoldUntilSuite:
           aSuivreHoldUntilSuite ?? this.aSuivreHoldUntilSuite,
+      aSuivreMaxRounds: aSuivreMaxRounds ?? this.aSuivreMaxRounds,
       showSuiteButton: showSuiteButton ?? this.showSuiteButton,
       showReclameButton: showReclameButton ?? this.showReclameButton,
       printKitchenCancellations:
@@ -893,6 +935,10 @@ class AppSettings {
           requireAdminToCloseUnbalanced ?? this.requireAdminToCloseUnbalanced,
       disableSessionAutoClose:
           disableSessionAutoClose ?? this.disableSessionAutoClose,
+      cartLockEnabled: cartLockEnabled ?? this.cartLockEnabled,
+      cartUndoEnabled: cartUndoEnabled ?? this.cartUndoEnabled,
+      cartUndoSeconds: cartUndoSeconds ?? this.cartUndoSeconds,
+      cartPersistPerUser: cartPersistPerUser ?? this.cartPersistPerUser,
       unpaidPromptOnSessionClose:
           unpaidPromptOnSessionClose ?? this.unpaidPromptOnSessionClose,
       unpaidPromptOnZClose: unpaidPromptOnZClose ?? this.unpaidPromptOnZClose,
@@ -902,6 +948,10 @@ class AppSettings {
       zWarnOpenHours: zWarnOpenHours ?? this.zWarnOpenHours,
       zWarnPastCutoff: zWarnPastCutoff ?? this.zWarnPastCutoff,
       zWarnCutoffTime: zWarnCutoffTime ?? this.zWarnCutoffTime,
+      zClockCloseEnabled: zClockCloseEnabled ?? this.zClockCloseEnabled,
+      zClockCloseTime: zClockCloseTime ?? this.zClockCloseTime,
+      zClockClosePrintAtLogin:
+          zClockClosePrintAtLogin ?? this.zClockClosePrintAtLogin,
       printXOnSessionClose: printXOnSessionClose ?? this.printXOnSessionClose,
       printOrdersListOnClose:
           printOrdersListOnClose ?? this.printOrdersListOnClose,
@@ -929,6 +979,7 @@ class AppSettings {
       maxSplitTickets: maxSplitTickets ?? this.maxSplitTickets,
       agendaTimeStep: agendaTimeStep ?? this.agendaTimeStep,
       showOnscreenKeyboard: showOnscreenKeyboard ?? this.showOnscreenKeyboard,
+      tapSound: tapSound ?? this.tapSound,
       onscreenKeyboardWidthFraction: onscreenKeyboardWidthFraction ?? this.onscreenKeyboardWidthFraction,
       productCardSize: productCardSize ?? this.productCardSize,
       productLabelOverlay: productLabelOverlay ?? this.productLabelOverlay,
@@ -1013,7 +1064,6 @@ class AppSettings {
       'waiterNotifyReady': waiterNotifyReady,
       'waiterNotifyCanceled': waiterNotifyCanceled,
       'waiterNotifyRupture': waiterNotifyRupture,
-      'sseEnabled': sseEnabled,
       'enableSnackBars': enableSnackBars,
       'enableCustomerDisplay': enableCustomerDisplay,
       'autoUpdate': autoUpdate,
@@ -1027,6 +1077,7 @@ class AppSettings {
       'coursesEnabled': coursesEnabled,
       'aSuivreEnabled': aSuivreEnabled,
       'aSuivreHoldUntilSuite': aSuivreHoldUntilSuite,
+      'aSuivreMaxRounds': aSuivreMaxRounds,
       'showSuiteButton': showSuiteButton,
       'showReclameButton': showReclameButton,
       'printKitchenCancellations': printKitchenCancellations,
@@ -1036,6 +1087,10 @@ class AppSettings {
       'printSalesByCashierOnClose': printSalesByCashierOnClose,
       'requireAdminToCloseUnbalanced': requireAdminToCloseUnbalanced,
       'disableSessionAutoClose': disableSessionAutoClose,
+      'cartLockEnabled': cartLockEnabled,
+      'cartUndoEnabled': cartUndoEnabled,
+      'cartUndoSeconds': cartUndoSeconds,
+      'cartPersistPerUser': cartPersistPerUser,
       'unpaidPromptOnSessionClose': unpaidPromptOnSessionClose,
       'unpaidPromptOnZClose': unpaidPromptOnZClose,
       'allowZCloseWithUnpaid': allowZCloseWithUnpaid,
@@ -1043,6 +1098,9 @@ class AppSettings {
       'zWarnOpenHours': zWarnOpenHours,
       'zWarnPastCutoff': zWarnPastCutoff,
       'zWarnCutoffTime': zWarnCutoffTime,
+      'zClockCloseEnabled': zClockCloseEnabled,
+      'zClockCloseTime': zClockCloseTime,
+      'zClockClosePrintAtLogin': zClockClosePrintAtLogin,
       'printXOnSessionClose': printXOnSessionClose,
       'printOrdersListOnClose': printOrdersListOnClose,
       'printDiscountsOnClose': printDiscountsOnClose,
@@ -1064,6 +1122,7 @@ class AppSettings {
       'maxSplitTickets': maxSplitTickets,
       'agendaTimeStep': agendaTimeStep,
       'showOnscreenKeyboard': showOnscreenKeyboard,
+      'tapSound': tapSound,
       'onscreenKeyboardWidthFraction': onscreenKeyboardWidthFraction,
       'productCardSize': productCardSize,
       'productLabelOverlay': productLabelOverlay,
@@ -1180,7 +1239,6 @@ class AppSettings {
       waiterNotifyReady: json['waiterNotifyReady'] as bool? ?? false,
       waiterNotifyCanceled: json['waiterNotifyCanceled'] as bool? ?? false,
       waiterNotifyRupture: json['waiterNotifyRupture'] as bool? ?? false,
-      sseEnabled: json['sseEnabled'] as bool? ?? true,
       enableSnackBars: json['enableSnackBars'] as bool? ?? true,
       enableCustomerDisplay: json['enableCustomerDisplay'] as bool? ?? false,
       autoUpdate: json['autoUpdate'] as bool? ?? false,
@@ -1201,6 +1259,8 @@ class AppSettings {
       coursesEnabled: json['coursesEnabled'] as bool? ?? false,
       aSuivreEnabled: json['aSuivreEnabled'] as bool? ?? false,
       aSuivreHoldUntilSuite: json['aSuivreHoldUntilSuite'] as bool? ?? false,
+      aSuivreMaxRounds:
+          ((json['aSuivreMaxRounds'] as num?)?.toInt() ?? 3).clamp(1, 9),
       showSuiteButton: json['showSuiteButton'] as bool? ?? true,
       showReclameButton: json['showReclameButton'] as bool? ?? true,
       printKitchenCancellations:
@@ -1216,6 +1276,10 @@ class AppSettings {
           json['requireAdminToCloseUnbalanced'] as bool? ?? false,
       disableSessionAutoClose:
           json['disableSessionAutoClose'] as bool? ?? true,
+      cartLockEnabled: json['cartLockEnabled'] as bool? ?? false,
+      cartUndoEnabled: json['cartUndoEnabled'] as bool? ?? true,
+      cartUndoSeconds: (json['cartUndoSeconds'] as num?)?.toInt() ?? 10,
+      cartPersistPerUser: json['cartPersistPerUser'] as bool? ?? true,
       unpaidPromptOnSessionClose:
           json['unpaidPromptOnSessionClose'] as bool? ?? true,
       unpaidPromptOnZClose: json['unpaidPromptOnZClose'] as bool? ?? true,
@@ -1224,6 +1288,10 @@ class AppSettings {
       zWarnOpenHours: (json['zWarnOpenHours'] as num?)?.toInt() ?? 16,
       zWarnPastCutoff: json['zWarnPastCutoff'] as bool? ?? true,
       zWarnCutoffTime: json['zWarnCutoffTime'] as String? ?? '04:00',
+      zClockCloseEnabled: json['zClockCloseEnabled'] as bool? ?? false,
+      zClockCloseTime: json['zClockCloseTime'] as String? ?? '05:00',
+      zClockClosePrintAtLogin:
+          json['zClockClosePrintAtLogin'] as bool? ?? true,
       printXOnSessionClose: json['printXOnSessionClose'] as bool? ?? true,
       printOrdersListOnClose:
           json['printOrdersListOnClose'] as bool? ?? false,
@@ -1269,6 +1337,7 @@ class AppSettings {
       maxSplitTickets: (json['maxSplitTickets'] as num?)?.toInt() ?? 10,
       agendaTimeStep: json['agendaTimeStep'] as int? ?? 60,
       showOnscreenKeyboard: json['showOnscreenKeyboard'] as bool? ?? true,
+      tapSound: json['tapSound'] as bool? ?? true,
       onscreenKeyboardWidthFraction: (json['onscreenKeyboardWidthFraction'] as num?)?.toDouble() ?? 0.5,
       productCardSize: json['productCardSize'] as int? ?? 2,
       productLabelOverlay: json['productLabelOverlay'] as bool? ?? false,

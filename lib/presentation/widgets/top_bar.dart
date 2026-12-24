@@ -34,7 +34,6 @@ import 'calculator_dialog.dart';
 // import 'cash_movement_dialog.dart';
 import 'close_session_dialog.dart';
 import 'session_reports_dialog.dart';
-import 'z_report_dialog.dart';
 import '../../utils/snackbar_helper.dart';
 import 'settle_unpaid_dialog.dart';
 // import 'notify_admin_dialog.dart';
@@ -395,35 +394,9 @@ class _TopBarState extends ConsumerState<TopBar> {
     await showSettleUnpaidDialog(context: context, ref: ref);
   }
 
-  /// Read a past trading day's Z figures from the till.
-  ///
-  /// Credentials first, every time: this exposes whole-day takings, and the
-  /// till is typically left logged in as whichever cashier is on. An admin
-  /// passes by being an admin; anyone else needs `pos:z:print`.
-  ///
-  /// See [showPrintZReportDialog].
-  Future<void> _handleZReport() async {
-    final l10n = AppLocalizations.of(context);
-    // Refuse before asking for credentials — typing a password only to be
-    // told no is worse than being told no.
-    if (await zReportBlockedByOpenShift(ref.read(databaseProvider))) {
-      if (mounted) {
-        SnackBarHelper.error(
-            context, l10n?.translate('z_report_blocked_open') ?? 'Close the Z first');
-      }
-      return;
-    }
-    if (!mounted) return;
-    final elevation = await showAdminCredentialDialog(
-      context,
-      ref,
-      title: l10n?.translate('print_z_report'),
-      description: l10n?.translate('enter_admin_credentials'),
-      permission: Permissions.zPrint,
-    );
-    if (elevation == null || !mounted) return;
-    await showPrintZReportDialog(context: context, ref: ref);
-  }
+  // No Z report button here: the bar lives inside the till, where a Z is
+  // always open, and a Z report only prints once the Z is closed. It is
+  // printed from Z management on the login screen.
 
   void _showCurrentSessionDetails() async {
     final l10n = AppLocalizations.of(context);
@@ -510,7 +483,10 @@ class _TopBarState extends ConsumerState<TopBar> {
     try {
       // Warn if there are unsaved held orders in RAM
       final heldOrders = ref.read(heldOrdersProvider);
-      if (heldOrders.isNotEmpty && mounted) {
+      // Kept on disk for this user when carts are saved per user: nothing
+      // is lost, so nothing to warn about.
+      final keptForUser = ref.read(settingsProvider).cartPersistPerUser;
+      if (heldOrders.isNotEmpty && !keptForUser && mounted) {
         final proceed = await showDialog<bool>(
           context: context,
           builder: (ctx) {
@@ -1224,23 +1200,14 @@ class _TopBarState extends ConsumerState<TopBar> {
                       tooltip: l10n?.translate('calculator') ?? 'Calculator',
                       onPressed: () => showCalculatorDialog(context),
                     ),
-                    if (ref.watch(permissionServiceProvider).hasPermission(Permissions.agendaView)) ...[
+                    // No separate "book" button: booking happens inside the
+                    // agenda, and '/booking' only opened the same screen.
+                    if (ref.watch(permissionServiceProvider).hasPermission(Permissions.agendaView))
                       _navButton(
                         icon: Icons.calendar_month_outlined,
                         tooltip: 'Agenda',
                         onPressed: () => Navigator.pushNamed(context, '/agenda'),
                       ),
-                      // Booking rides the same permission as the agenda: both
-                      // are the diary, one reading it and one adding to it.
-                      _navButton(
-                        icon: Icons.event_available_outlined,
-                        tooltip: AppLocalizations.of(context)
-                                ?.translate('book_appointment') ??
-                            'Book appointment',
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/booking'),
-                      ),
-                    ],
                     // Dashboard removed from the bar on request. The
                     // '/dashboard' route still exists in main.dart but nothing
                     // navigates to it any more — add an entry here or in the
@@ -1259,11 +1226,6 @@ class _TopBarState extends ConsumerState<TopBar> {
                       icon: Icons.point_of_sale_outlined,
                       tooltip: l10n?.translate('session') ?? 'session',
                       onPressed: _showCurrentSessionDetails,
-                    ),
-                    _navButton(
-                      icon: Icons.summarize_outlined,
-                      tooltip: l10n?.translate('print_z_report') ?? 'Z report',
-                      onPressed: _handleZReport,
                     ),
                     _navButton(
                       icon: Icons.price_check_rounded,
@@ -1340,8 +1302,6 @@ class _TopBarState extends ConsumerState<TopBar> {
                   context: context,
                   builder: (context) => const ProfileDialog(),
                 );
-              } else if (value == 'settings') {
-                // Navigate to settings
               } else if (value == 'report_issue') {
                 showDialog(
                   context: context,
@@ -1574,20 +1534,6 @@ class _TopBarState extends ConsumerState<TopBar> {
                     Navigator.pushNamed(context, '/agenda');
                   },
                 ));
-                items.add(PopupMenuItem(
-                  value: 'booking',
-                  child: Row(
-                    children: [
-                      const Icon(Icons.event_available_outlined),
-                      const SizedBox(width: 8),
-                      Text(l10n?.translate('book_appointment') ??
-                          'Book appointment'),
-                    ],
-                  ),
-                  onTap: () {
-                    Navigator.pushNamed(context, '/booking');
-                  },
-                ));
               }
 
               // Printers — settings-grade: the same permission and the same
@@ -1733,14 +1679,6 @@ class _TopBarState extends ConsumerState<TopBar> {
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                     onPressed: _showCurrentSessionDetails,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.summarize_outlined,
-                        color: Colors.white, size: 18),
-                    tooltip: l10n?.translate('print_z_report') ?? 'Z report',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                    onPressed: _handleZReport,
                   ),
                   IconButton(
                     icon: const Icon(Icons.price_check_rounded,

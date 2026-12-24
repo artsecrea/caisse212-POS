@@ -3006,6 +3006,25 @@ class ApiService {
     }
   }
 
+  /// PUT /pos/remote-cart — the cart on this till's screen, for the owner's
+  /// remote cart panel. Returns bms's `watching` (false = stop pushing until
+  /// the next cart_watch), or null when the push did not get through.
+  Future<bool?> putRemoteCart(Map<String, dynamic> body) async {
+    if (isDemoMode()) return false;
+    try {
+      final r = await _dio.put('/pos/remote-cart', data: body);
+      final data = r.data;
+      if (data is Map && data['watching'] is bool) return data['watching'] as bool;
+      return null;
+    } on DioException catch (e) {
+      posLog('Remote cart push refused: ${e.response?.statusCode ?? e.type}');
+      return null;
+    } catch (e) {
+      posLog('Remote cart push failed: ${e.runtimeType}');
+      return null;
+    }
+  }
+
   /// PUT /pos/remote-access — how support reaches this till. True on 2xx.
   /// The body may carry the remote-support password: it is never logged.
   Future<bool> putRemoteAccess(Map<String, dynamic> body) async {

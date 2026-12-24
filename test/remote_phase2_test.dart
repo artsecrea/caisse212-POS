@@ -151,7 +151,7 @@ void main() {
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({
-        'sse_enabled': false,
+        'enable_snack_bars': false,
         'server_password': 'kds-secret',
         'settings_pin': '1234',
       });
@@ -166,7 +166,8 @@ void main() {
     test('applies allowed keys, refuses the rest with a reason', () async {
       final r = await config.setConfig({
         'changes': {
-          'sseEnabled': true,
+          'enableSnackBars': true,
+          'sseEnabled': false,
           'bulkSyncSize': 120,
           'currency': 'EUR',
           'zeroPriceTvaRate': 0,
@@ -174,15 +175,16 @@ void main() {
           'serverPort': 9090,
         }
       });
-      expect(r['applied'], unorderedEquals(['sseEnabled', 'bulkSyncSize']));
-      expect(r['before'], {'sseEnabled': false, 'bulkSyncSize': 50});
-      expect(r['after'], {'sseEnabled': true, 'bulkSyncSize': 120});
+      expect(r['applied'], unorderedEquals(['enableSnackBars', 'bulkSyncSize']));
+      expect(r['before'], {'enableSnackBars': false, 'bulkSyncSize': 50});
+      expect(r['after'], {'enableSnackBars': true, 'bulkSyncSize': 120});
       final rejected = r['rejected'] as Map;
+      // sseEnabled is no longer a setting: the stream is always on.
       expect(rejected.keys,
-          containsAll(['currency', 'zeroPriceTvaRate', 'serverPort', 'autoSyncDurationMinutes']));
-      expect(container.read(settingsProvider).sseEnabled, isTrue);
+          containsAll(['currency', 'zeroPriceTvaRate', 'serverPort', 'autoSyncDurationMinutes', 'sseEnabled']));
+      expect(container.read(settingsProvider).enableSnackBars, isTrue);
       expect(container.read(settingsProvider).currency, isNot('EUR'));
-      expect(container.read(sharedPreferencesProvider).getBool('sse_enabled'), isTrue);
+      expect(container.read(sharedPreferencesProvider).getBool('enable_snack_bars'), isTrue);
     });
 
     test('buttonOrder may only be reordered', () async {

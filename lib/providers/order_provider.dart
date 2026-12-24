@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import '../utils/order_reference.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,7 +31,11 @@ import '../services/z_day_resolver.dart';
 import '../services/pos_notifications.dart';
 import '../services/sales_channel_pricing.dart';
 import '../domain/models/sales_channel.dart';
+import '../services/cart_lock.dart';
+import '../services/cart_void_recorder.dart';
+import '../services/permission_service.dart' show Permissions;
 import 'sales_channel_provider.dart';
+import '../utils/line_uid.dart';
 
 // Current Order State Provider
 /// What an order contains, condensed for a pick-list row.
@@ -75,7 +80,139 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
   /// serial-tracked unit back to stock when its line leaves the basket.
   final Ref? _ref;
 
-  OrderNotifier([this._ref]) : super(CurrentOrder());
+  /// Tests inject a fake; the app builds [RefCartGuardHooks] from [_ref].
+  /// Null (no ref, no hooks) = no lock and nothing recorded.
+  final CartGuardHooks? _hooksOverride;
+  CartGuardHooks? _refHooks;
+
+  /// The line just put on the cart, for the free undo.
+  LastCartAdd? _lastAdd;
+
+  /// A one-shot approval given for the change that was just refused.
+  CartApproval? _approval;
+
+  /// Set while a remote cart action runs ([runRemote]): the owner's phone is
+  /// not subject to the lock, but what it lowers is recorded under its name.
+  CartApproval? _remote;
+
+  /// Runs [change] on behalf of the owner's remote cart panel: the cart lock
+  /// does not apply, every lowering change is still recorded, approved by
+  /// [approval] (the remote user).
+  T runRemote<T>(CartApproval approval, T Function() change) {
+    final previous = _remote;
+    _remote = approval;
+    try {
+      return change();
+    } finally {
+      _remote = previous;
+    }
+  }
+
+  /// Every line on the cart carries an id from the moment it is added: the
+  /// remote panel addresses lines by it, and the save writes it to the row.
+  static OrderItem _withUid(OrderItem i) =>
+      i.lineUid != null || i.id != null ? i : i.copyWith(lineUid: mintLineUid());
+
+  static CurrentOrder _withUids(CurrentOrder o) =>
+      o.items.every((i) => i.lineUid != null || i.id != null)
+          ? o
+          : o.copyWith(items: [for (final i in o.items) _withUid(i)]);
+
+  OrderNotifier([this._ref, CartGuardHooks? hooks])
+      : _hooksOverride = hooks,
+        super(CurrentOrder());
+
+  CartGuardHooks? get _hooks {
+    if (_hooksOverride != null) return _hooksOverride;
+    final ref = _ref;
+    if (ref == null) return null;
+    return _refHooks ??= RefCartGuardHooks(ref);
+  }
+
+  DateTime _now() => _hooks?.now() ?? DateTime.now();
+
+  static const double _eps = 0.0001;
+
+  /// Someone holding [CartApproval.permission] approved the change that was
+  /// just refused; the caller retries it. Used once, within
+  /// [CartApproval.validFor].
+  void approveNext(CartApproval approval) => _approval = approval;
+
+  CartApproval? _takeApproval(String permission, DateTime now) {
+    final a = _approval;
+    if (a == null) return null;
+    if (now.difference(a.at) > CartApproval.validFor) {
+      _approval = null;
+      return null;
+    }
+    if (a.permission != permission) return null;
+    _approval = null;
+    return a;
+  }
+
+  /// The one gate every value-lowering change goes through. Returns when the
+  /// change may go ahead (and records it); throws [CartLockedException] with
+  /// the cart untouched otherwise.
+  ///
+  /// [lost] decides whether the lock applies at all (a change that takes
+  /// nothing off the total is free); [record] is what ends up in the X/Z —
+  /// only the money that exists nowhere else (unsaved units, order-level
+  /// reductions). Saved lines that come off are already tombstoned by the
+  /// save that removes them.
+  void _authorize({
+    required CartChangeKind kind,
+    required String permission,
+    required double lost,
+    required List<CartVoidLine> record,
+    OrderItem? undoTarget,
+    double undoQuantity = 0,
+    bool enforce = true,
+  }) {
+    final hooks = _hooks;
+    if (hooks == null || lost <= _eps) return;
+    final policy = hooks.policy;
+    final now = hooks.now();
+    // A remote change is never the cashier's quick undo.
+    final undo = _remote == null &&
+        undoTarget != null &&
+        isFreeUndo(
+          last: _lastAdd,
+          target: undoTarget,
+          quantity: undoQuantity,
+          now: now,
+          undoSeconds: policy.undoSeconds,
+        );
+    CartApproval? approval = _remote;
+    if (approval == null &&
+        enforce &&
+        policy.enabled &&
+        !undo &&
+        !hooks.hasPermission(permission)) {
+      approval = _takeApproval(permission, now);
+      if (approval == null) {
+        throw CartLockedException(kind, permission, lost);
+      }
+    }
+    if (undo) _lastAdd = null;
+    final lines = record.where((l) => l.amount.abs() > _eps).toList();
+    if (lines.isEmpty) return;
+    try {
+      hooks.record(CartVoidEvent(
+        kind: kind,
+        lines: lines,
+        undo: undo,
+        approval: approval,
+        orderId: state.orderId,
+        orderCode: state.orderCode,
+      ));
+    } catch (_) {
+      // Recording is best-effort; the cashier's change already passed.
+    }
+  }
+
+  void _rememberAdd(OrderItem line, double quantity) {
+    _lastAdd = LastCartAdd(line, quantity, _now());
+  }
 
   /// Return units to local stock when their line goes away. Fire-and-forget:
   /// the basket must not stall on a DB write, and the next catalogue pull
@@ -91,11 +228,32 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
     ref.read(serialServiceProvider).releaseAll(ids);
   }
 
+  /// A new line goes into the à-suivre round the cashier last opened (pulled
+  /// down for, or tapped the header of). A line that already names a round —
+  /// a waiter's, a re-add — keeps it.
+  OrderItem _inActiveRound(OrderItem item) {
+    final ref = _ref;
+    if (ref == null || item.followRound > 0) return item;
+    if (!ref.read(settingsProvider).aSuivreEnabled) return item;
+    final round = ref.read(activeFollowRoundProvider);
+    return round > 0 ? item.copyWith(followRound: round) : item;
+  }
+
+  /// Back to "send now" whenever the cart becomes a different order (or the
+  /// same one, freshly saved): a forgotten drink rung after a save must not
+  /// quietly wait for a Suite.
+  void _resetFollowRound() {
+    final ref = _ref;
+    if (ref == null) return;
+    ref.read(activeFollowRoundProvider.notifier).state = 0;
+  }
+
   void addItem(OrderItem item) {
     // Check if trying to add an item that belongs to a paid ticket
     if (item.ticketId != null) {
       throw Exception('Cannot add items from paid tickets');
     }
+    item = _withUid(_inActiveRound(item));
 
     // Check for duplicate items (same product, note, and components)
     final existingItemIndex = _findDuplicateItemIndex(item);
@@ -109,9 +267,11 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
         quantity: existingItem.quantity + item.quantity,
       );
       state = state.copyWith(items: items);
+      _rememberAdd(items[existingItemIndex], item.quantity);
     } else {
       // Add as new item
       state = state.copyWith(items: [...state.items, item]);
+      _rememberAdd(item, item.quantity);
     }
   }
 
@@ -137,8 +297,10 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       weightKg: weightKg,
       pricePerKgDisplay: pricePerKgDisplay,
       unitName: unitName,
+      lineUid: mintLineUid(),
     );
     state = state.copyWith(items: [...state.items, item]);
+    _rememberAdd(item, item.quantity);
   }
 
   /// Find the index of a duplicate item in the current order
@@ -196,7 +358,7 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
 
       // "À suivre" and "send now" are different instructions to the kitchen;
       // folding one into the other would fire or hold food nobody asked to.
-      if (existingItem.toFollow != newItem.toFollow) {
+      if (existingItem.followRound != newItem.followRound) {
         continue;
       }
 
@@ -256,6 +418,7 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
     return true;
   }
 
+  /// Throws [CartLockedException] when the cart lock refuses it.
   void removeItem(int index) {
     final items = List<OrderItem>.from(state.items);
 
@@ -264,22 +427,53 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       throw Exception('Cannot remove items from paid tickets');
     }
 
+    final line = items[index];
+    final unsaved = unsavedVoidLine(line);
+    _authorize(
+      kind: CartChangeKind.lineRemoved,
+      permission: Permissions.cartRemove,
+      lost: line.totalPrice,
+      record: [if (unsaved != null) unsaved],
+      undoTarget: line,
+      undoQuantity: line.quantity,
+    );
+
     final removed = items.removeAt(index);
     _releaseSerials([removed]);
     state = state.copyWith(items: items);
   }
 
+  /// Throws [CartLockedException] when the cart lock refuses a reduction.
   void updateItemQuantity(int index, double quantity) {
     if (quantity <= 0) {
       removeItem(index);
       return;
     }
 
+    final line = state.items[index];
+    final delta = quantity - line.quantity;
+    if (delta < -_eps) {
+      final after = line.copyWith(quantity: quantity);
+      final unsavedGone = unsavedQuantity(line) - unsavedQuantity(after);
+      _authorize(
+        kind: CartChangeKind.quantityReduced,
+        permission: Permissions.cartRemove,
+        lost: -delta * unitValue(line),
+        record: [if (unsavedGone > _eps) articleVoidLine(line, unsavedGone)],
+        undoTarget: line,
+        undoQuantity: -delta,
+      );
+    }
+
     final items = List<OrderItem>.from(state.items);
     items[index] = items[index].copyWith(quantity: quantity);
     state = state.copyWith(items: items);
+    // "+1" is an add like any other: taking it straight back is the undo.
+    if (delta > _eps) _rememberAdd(items[index], delta);
   }
 
+  /// Throws [CartLockedException] when the edit lowers the line's value and
+  /// the cart lock refuses it.
   void updateItem(int index, OrderItem item) {
     final items = List<OrderItem>.from(state.items);
 
@@ -288,8 +482,123 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
       throw Exception('Cannot update items from paid tickets');
     }
 
+    final before = items[index];
+    final lost = before.totalPrice - item.totalPrice;
+    if (lost > _eps) {
+      final quantityOnly =
+          (unitValue(before) - unitValue(item)).abs() < _eps;
+      if (quantityOnly) {
+        // Fewer units at the same price: only the unsaved ones are lost here,
+        // the saved ones are tombstoned when the order is saved.
+        final unsavedGone = unsavedQuantity(before) - unsavedQuantity(item);
+        _authorize(
+          kind: CartChangeKind.quantityReduced,
+          permission: Permissions.cartRemove,
+          lost: lost,
+          record: [
+            if (unsavedGone > _eps) articleVoidLine(before, unsavedGone),
+          ],
+        );
+      } else {
+        final permission = permissionForLineEdit(before, item);
+        final kind = switch (permission) {
+          Permissions.cartDiscount => CartChangeKind.discount,
+          Permissions.cartPrice => CartChangeKind.price,
+          _ => CartChangeKind.lineChanged,
+        };
+        final fewer = before.quantity - item.quantity;
+        _authorize(
+          kind: kind,
+          permission: permission,
+          lost: lost,
+          record: [
+            CartVoidLine(
+              productId: before.productId,
+              productName: before.productName,
+              variantName: before.variantName,
+              quantity: fewer > _eps ? fewer : 0,
+              unitPrice: unitValue(before),
+              amount: lost,
+            ),
+          ],
+        );
+      }
+    }
+
     items[index] = item;
     state = state.copyWith(items: items);
+  }
+
+  /// The cashier empties the cart (the trash button). What was never saved
+  /// is recorded; with the lock on it needs [Permissions.cartClear]
+  /// unless it is the line just tapped, taken back inside the undo window.
+  /// Throws [CartLockedException] when refused.
+  void discardCart() {
+    final unsavedLines = [
+      for (final i in state.items)
+        if (i.ticketId == null && unsavedQuantity(i) > _eps) i,
+    ];
+    final record = [
+      for (final i in unsavedLines) unsavedVoidLine(i),
+    ].whereType<CartVoidLine>().toList();
+    final lost = record.fold(0.0, (s, l) => s + l.amount);
+    final single = unsavedLines.length == 1 ? unsavedLines.first : null;
+    _authorize(
+      kind: CartChangeKind.cartCleared,
+      permission: Permissions.cartClear,
+      lost: lost,
+      record: record,
+      undoTarget: single,
+      undoQuantity: single == null ? 0 : unsavedQuantity(single),
+    );
+    clearOrder();
+  }
+
+  /// Records the cart's unsaved lines as dropped without touching the cart,
+  /// for an order cancelled from the owner's phone: the saved part is
+  /// recorded by the cancellation itself, the unsaved part only here.
+  void recordUnsavedDropped() {
+    final record = [
+      for (final i in state.items)
+        if (i.ticketId == null) unsavedVoidLine(i),
+    ].whereType<CartVoidLine>().toList();
+    if (record.isEmpty) return;
+    _authorize(
+      kind: CartChangeKind.cartReplaced,
+      permission: Permissions.cartClear,
+      lost: record.fold(0.0, (s, l) => s + l.amount),
+      record: record,
+      enforce: false,
+    );
+  }
+
+  /// The cashier opens [order] over this cart. Unsaved work on the cart is
+  /// never just dropped: with the lock on it is parked on the held list
+  /// (returns true); with it off it is recorded as replaced.
+  bool switchToOrder(CurrentOrder order) {
+    final current = state;
+    var parked = false;
+    final record = [
+      for (final i in current.items)
+        if (i.ticketId == null) unsavedVoidLine(i),
+    ].whereType<CartVoidLine>().toList();
+    if (record.isNotEmpty) {
+      final hooks = _hooks;
+      if (hooks != null && hooks.policy.enabled) {
+        hooks.park(current);
+        parked = true;
+      } else {
+        _authorize(
+          kind: CartChangeKind.cartReplaced,
+          permission: Permissions.cartRemove,
+          lost: record.fold(0.0, (s, l) => s + l.amount),
+          record: record,
+          enforce: false,
+        );
+      }
+    }
+    loadOrder(order);
+    return parked;
   }
 
   void setTable(int? tableId, String? tableName) {
@@ -417,8 +726,19 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
     );
   }
 
+  /// A bigger discount is never the free undo: it always needs
+  /// [Permissions.cartDiscount] with the lock on. Throws
+  /// [CartLockedException] when refused.
   void setDiscountPercentage(double percentage) {
-    state = state.copyWith(discountPercentage: percentage);
+    final after = state.copyWith(discountPercentage: percentage);
+    final lost = state.total - after.total;
+    _authorize(
+      kind: CartChangeKind.discount,
+      permission: Permissions.cartDiscount,
+      lost: lost,
+      record: [amountVoidLine(lost)],
+    );
+    state = after;
   }
 
   /// Order-level kitchen note. `copyWith` treats null as "keep", so clearing
@@ -504,12 +824,21 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
         : await HousePrices.load(ref.read(databaseProvider), state.items);
     // Re-read the cart after the await: a line added meanwhile is re-priced
     // too (or left alone when its product was not in the lookup).
-    state = state.copyWith(
+    final after = state.copyWith(
       items: repriceItems(state.items, from: from, to: to, house: house),
       salesChannelId: to?.id,
       salesChannelName: to?.name,
       clearSalesChannel: to == null,
     );
+    // Cheaper prices lower the total like a price override does.
+    final lost = state.total - after.total;
+    _authorize(
+      kind: CartChangeKind.salesChannel,
+      permission: Permissions.cartPrice,
+      lost: lost,
+      record: [amountVoidLine(lost)],
+    );
+    state = after;
     return true;
   }
 
@@ -525,10 +854,22 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
   /// Record (or clear) the delivery charge. Passing `null` clears it back to
   /// "no fee recorded"; passing `0` records free delivery, which is a
   /// different, printable fact — see [CurrentOrder.deliveryFee].
+  ///
+  /// Lowering a fee already on the ticket lowers what the customer pays:
+  /// [Permissions.cartPrice] with the lock on. Throws
+  /// [CartLockedException] when refused.
   void setDeliveryFee(double? value) {
-    state = value == null
+    final after = value == null
         ? state.copyWith(clearDeliveryFee: true)
         : state.copyWith(deliveryFee: value < 0 ? 0.0 : value);
+    final lost = state.deliveryFeeAmount - after.deliveryFeeAmount;
+    _authorize(
+      kind: CartChangeKind.deliveryFee,
+      permission: Permissions.cartPrice,
+      lost: lost,
+      record: [amountVoidLine(lost)],
+    );
+    state = after;
   }
 
   void setNumberOfPersons(int count) {
@@ -547,17 +888,30 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
   /// + reload pass when the caller wants the DB-loaded copy (with
   /// auto-generated ids, etc.) to become the working order.
   void setOrder(CurrentOrder order) {
-    state = order;
+    state = _withUids(order);
+    _lastAdd = null;
+    _resetFollowRound();
   }
 
+  /// Resets the panel after the cart's content went somewhere: saved, paid,
+  /// booked, held, or kept for its owner at logout. Not a guarded action —
+  /// the cashier's trash button is [discardCart], and opening another order
+  /// over the cart is [switchToOrder].
   void clearOrder() {
     // Cancelling the order frees every unit it was holding.
     _releaseSerials(state.items);
     state = CurrentOrder();
+    _lastAdd = null;
+    _resetFollowRound();
   }
 
+  /// Loads [order] as is. System use (reload after a save or a print, restore
+  /// after a restart); the cashier opening another order goes through
+  /// [switchToOrder], which keeps unsaved work.
   void loadOrder(CurrentOrder order) {
-    state = order;
+    state = _withUids(order);
+    _lastAdd = null;
+    _resetFollowRound();
   }
 
   /// Reflect a Suite on the open cart without reloading it, which would drop
@@ -573,7 +927,8 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
   }
 
   void mergeItems(List<OrderItem> newItems) {
-    state = state.copyWith(items: [...state.items, ...newItems]);
+    state = state.copyWith(
+        items: [...state.items, for (final i in newItems) _withUid(i)]);
   }
 
   void holdOrder() {
@@ -584,6 +939,10 @@ class OrderNotifier extends StateNotifier<CurrentOrder> {
 final orderProvider = StateNotifierProvider<OrderNotifier, CurrentOrder>((ref) {
   return OrderNotifier(ref);
 });
+
+/// The à-suivre round new lines go into: 0 = send now, 1..n = that round.
+/// Opened by pulling the order panel down, or by tapping a round's header.
+final activeFollowRoundProvider = StateProvider<int>((ref) => 0);
 
 // Order Repository
 /// Whether [order] answers the resume panel's search box.
@@ -1022,6 +1381,11 @@ class OrderRepository {
             .insert(
               OrderProductsCompanion.insert(
                 orderId: newOrderId,
+                // The cart's uid, so the line keeps the id the remote panel
+                // already knows it by. Absent: the column mints one.
+                lineUid: item.lineUid == null
+                    ? const Value.absent()
+                    : Value(item.lineUid),
                 productId: item.productId,
                 variantId: Value(item.variantId),
                 quantity: Value(item.quantity),
@@ -1048,6 +1412,7 @@ class OrderRepository {
                 ),
                 courseNo: Value(item.courseNo),
                 toFollow: Value(item.toFollow),
+                followRound: Value(item.followRound),
                 followReleasedAt: Value(item.followReleasedAt),
               ),
             );
@@ -1551,6 +1916,7 @@ class OrderRepository {
               ),
               courseNo: Value(item.courseNo),
               toFollow: Value(item.toFollow),
+              followRound: Value(item.followRound),
               // A Suite stamps the row directly; a cart loaded before it must
               // not un-release the line on its next save.
               followReleasedAt:
@@ -1587,6 +1953,9 @@ class OrderRepository {
             .insert(
               OrderProductsCompanion.insert(
                 orderId: orderId,
+                lineUid: item.lineUid == null
+                    ? const Value.absent()
+                    : Value(item.lineUid),
                 productId: item.productId,
                 variantId: Value(item.variantId),
                 quantity: Value(item.quantity),
@@ -1616,6 +1985,7 @@ class OrderRepository {
                 ),
                 courseNo: Value(item.courseNo),
                 toFollow: Value(item.toFollow),
+                followRound: Value(item.followRound),
                 followReleasedAt: Value(item.followReleasedAt),
               ),
             );
@@ -2218,6 +2588,7 @@ class OrderRepository {
         items.add(
           OrderItem(
             id: orderProduct.id,
+            lineUid: orderProduct.lineUid,
             productId: product.id,
             productName: product.name,
             variantId: orderProduct.variantId,
@@ -2248,7 +2619,11 @@ class OrderRepository {
             // who forgets. A hand-edited row, or one written by a build
             // that knew about a fourth course, reads as untagged here.
             courseNo: normalizeCourseNo(orderProduct.courseNo),
-            toFollow: orderProduct.toFollow,
+            // A row written before rounds (or by the waiter API's bare
+            // `toFollow`) carries the flag without a round: round 1.
+            followRound: orderProduct.followRound > 0
+                ? orderProduct.followRound
+                : (orderProduct.toFollow ? 1 : 0),
             followReleasedAt: orderProduct.followReleasedAt,
             // Restore the unit sold, so re-opening a saved order shows the serial
             // on the line and re-syncing it still carries the same unit. The
@@ -2735,23 +3110,31 @@ class OrderRepository {
     }
   }
 
-  /// "Suite": release the order's à-suivre lines that are still waiting.
+  /// "Suite": release the NEXT à-suivre round of the order — the lowest one
+  /// still waiting. Round 2 stays put until a second Suite.
   ///
-  /// Stamps them released and restarts their kitchen clock — the wait the
-  /// KDS shows starts now, not when the line was rung up. Paid lines are left
-  /// alone (they never wait). Returns the released line ids; empty when
+  /// Stamps the lines released and restarts their kitchen clock — the wait
+  /// the KDS shows starts now, not when the line was rung up. Paid lines are
+  /// left alone (they never wait). Returns the released line ids; empty when
   /// nothing was waiting. Logged as an update so every kitchen screen picks
   /// the change up on its next poll.
   Future<List<int>> releaseFollowLines(int orderId) async {
     final now = DateTime.now();
-    final waiting = await (_database.select(_database.orderProducts)
+    final allWaiting = await (_database.select(_database.orderProducts)
           ..where((t) =>
               t.orderId.equals(orderId) &
               t.toFollow.equals(true) &
               t.followReleasedAt.isNull() &
               t.ticketId.isNull()))
         .get();
-    if (waiting.isEmpty) return const [];
+    if (allWaiting.isEmpty) return const [];
+    // A row from before rounds (or a bare waiter `toFollow`) is round 1.
+    int roundOf(OrderProduct r) => r.followRound > 0 ? r.followRound : 1;
+    final next = allWaiting.map(roundOf).reduce(math.min);
+    final waiting = [
+      for (final r in allWaiting)
+        if (roundOf(r) == next) r
+    ];
     final ids = [for (final r in waiting) r.id];
     await (_database.update(_database.orderProducts)
           ..where((t) => t.id.isIn(ids)))
@@ -2761,7 +3144,7 @@ class OrderRepository {
       updatedAt: Value(now),
     ));
     await _logService.logOrderUpdated(
-        orderId, 'Suite: ${ids.length} line(s) released');
+        orderId, 'Suite $next: ${ids.length} line(s) released');
     return ids;
   }
 

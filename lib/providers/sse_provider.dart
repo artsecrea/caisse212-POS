@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../services/remote_cart_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:loggecrea/loggecrea.dart';
 
@@ -65,17 +66,13 @@ final sseLifecycleProvider = Provider<void>((ref) {
   final remote = ref.watch(remoteCommandServiceProvider);
   final hasTerminal = ref.read(apiServiceProvider).getAccessToken() != null;
 
-  // Admin-controlled master switch (on unless someone turned it off). When
-  // disabled — or the terminal itself is signed out — keep the SSE connection
-  // torn down entirely.
-  final sseEnabled = ref.watch(
-      settingsProvider.select((s) => s.sseEnabled));
-
-  // A disabled account would only collect 423s; reactivation goes through
-  // the login screen anyway.
+  // Always on (the old on/off setting is gone, and a stored "off" from an
+  // older build is ignored). Torn down only while the terminal itself is
+  // signed out, or its account is disabled: that would only collect 423s,
+  // and reactivation goes through the login screen anyway.
   final blocked = ref.watch(accountBlockProvider) != null;
 
-  if (!hasTerminal || !sseEnabled || blocked) {
+  if (!hasTerminal || blocked) {
     sseService.stop();
     return;
   }
@@ -176,6 +173,12 @@ final sseLifecycleProvider = Provider<void>((ref) {
         break;
 
       case SseEventType.posCommand:
+        // The owner's remote cart panel opening / closing its watch: no
+        // requestId, no reply.
+        if (RemoteCommandService.typeOf(event.data) == 'cart_watch') {
+          ref.read(remoteCartServiceProvider).watch(event.data);
+          break;
+        }
         // A requestId means the back office is waiting for exactly one reply.
         final requestId = RemoteCommandService.requestIdOf(event.data);
         if (requestId != null && remote.handles(event.data)) {

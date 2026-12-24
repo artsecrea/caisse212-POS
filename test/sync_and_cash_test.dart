@@ -325,7 +325,15 @@ void main() {
       // Floor plans cached for the table picker (v73).
       await db.customStatement(
           'SELECT area_id, sort_index, payload FROM floor_plans LIMIT 0');
-      expect(db.schemaVersion, 73);
+      // Numbered à-suivre rounds (v74).
+      await db.customStatement(
+          'SELECT follow_round FROM order_products LIMIT 0');
+      // Cart protection: voids and each user's cart (v75).
+      await db.customStatement(
+          'SELECT kind, is_undo, actor_name, approved_by_name, session_id, amount FROM cart_voids LIMIT 0');
+      await db.customStatement(
+          'SELECT user_id, cart, held, updated_at FROM user_carts LIMIT 0');
+      expect(db.schemaVersion, 75);
     });
   });
 }

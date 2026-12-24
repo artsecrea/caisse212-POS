@@ -88,8 +88,8 @@ data: {"orderCode": "ORD-…", "sessionCode": "S-…", "reason": "CANCELLED|DISC
 The till then calls §2 for that order. (`reason` is informational.)
 The `pos-command` `sync_orders` now runs the §1 refresh for every open session.
 
-Note: SSE is off by default per till (`sse_enabled`); the admin-approval flow
-needs it on.
+Note: SSE is always on (the per-till `sse_enabled` switch was removed on
+2026-12-21), so the admin-approval flow works on every connected till.
 
 ## 6. Coming next — to agree with the backend (not built)
 

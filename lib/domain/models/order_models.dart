@@ -1,5 +1,7 @@
 // Model for current order item in cart
 
+import 'dart:math' as math;
+
 import '../../data/database/app_database.dart';
 
 class OrderItem {
@@ -25,9 +27,12 @@ class OrderItem {
   /// more than one course.
   final int? courseNo;
 
+  /// "À suivre" round: 0 = sent now, 1..n = waits for that Suite.
+  /// See `OrderProducts.followRound`.
+  final int followRound;
+
   /// "À suivre": rung up now, started by the kitchen only after a Suite.
-  /// See `OrderProducts.toFollow`.
-  final bool toFollow;
+  bool get toFollow => followRound > 0;
 
   /// When a Suite released this line; null while it still waits.
   final DateTime? followReleasedAt;
@@ -82,6 +87,19 @@ class OrderItem {
   /// server's line id, not ours) point at a row nobody sold.
   final int? serverId;
 
+  /// The line's cross-device identity (`order_products.line_uid`): minted
+  /// when the line goes on the cart, written with it on save, read back on
+  /// load, so a line keeps one id from the first tap to the Z. The owner's
+  /// remote cart panel addresses lines by it. Null only on rows older than
+  /// the column — see [remoteLineUid].
+  final String? lineUid;
+
+  /// The id the remote cart panel uses: [lineUid], or `local:<id>` for an old
+  /// saved row that has none. Null for an unsaved line without a uid, which
+  /// [OrderNotifier] never leaves on the cart.
+  String? get remoteLineUid =>
+      lineUid ?? (id != null ? 'local:$id' : null);
+
   OrderItem({
     this.id,
     required this.productId,
@@ -95,7 +113,9 @@ class OrderItem {
     this.components = const [],
     this.note,
     this.courseNo,
-    this.toFollow = false,
+    // `toFollow: true` without a round is the pre-rounds mark: round 1.
+    bool toFollow = false,
+    int? followRound,
     this.followReleasedAt,
     this.ticketId,
     this.discount = 0.0,
@@ -114,7 +134,8 @@ class OrderItem {
     this.serialId,
     this.serialNumber,
     this.serverId,
-  });
+    this.lineUid,
+  }) : followRound = math.max(0, followRound ?? (toFollow ? 1 : 0));
 
   /// Returns the display name - variant name if available, otherwise product name
   String get displayName => variantName ?? productName;
@@ -163,6 +184,7 @@ class OrderItem {
     int? courseNo,
     bool clearCourse = false,
     bool? toFollow,
+    int? followRound,
     DateTime? followReleasedAt,
     int? ticketId,
     double? discount,
@@ -181,6 +203,7 @@ class OrderItem {
     int? serialId,
     String? serialNumber,
     int? serverId,
+    String? lineUid,
   }) {
     return OrderItem(
       id: id ?? this.id,
@@ -198,7 +221,12 @@ class OrderItem {
       // has to be reachable from "plat", and `courseNo ?? this.courseNo`
       // could never express it.
       courseNo: clearCourse ? null : (courseNo ?? this.courseNo),
-      toFollow: toFollow ?? this.toFollow,
+      followRound: followRound ??
+          switch (toFollow) {
+            null => this.followRound,
+            false => 0,
+            true => this.followRound > 0 ? this.followRound : 1,
+          },
       followReleasedAt: followReleasedAt ?? this.followReleasedAt,
       ticketId: ticketId ?? this.ticketId,
       discount: discount ?? this.discount,
@@ -219,6 +247,7 @@ class OrderItem {
       serialId: serialId ?? this.serialId,
       serialNumber: serialNumber ?? this.serialNumber,
       serverId: serverId ?? this.serverId,
+      lineUid: lineUid ?? this.lineUid,
     );
   }
 
@@ -244,6 +273,7 @@ class OrderItem {
       'note': note,
       'courseNo': courseNo,
       'toFollow': toFollow,
+      'followRound': followRound,
       'followReleasedAt': followReleasedAt?.toIso8601String(),
       'ticketId': ticketId,
       'discount': discount,

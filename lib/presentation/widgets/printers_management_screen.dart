@@ -1,5 +1,3 @@
-// filepath: /home/artecrea/StudioProjects/posecrea/lib/presentation/widgets/printers_management_screen.dart
-// filepath: /home/artecrea/StudioProjects/posecrea/lib/presentation/widgets/printers_management_screen.dart
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +13,7 @@ import '../../providers/device_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/printing_service.dart';
 import 'logo_editor_dialog.dart';
+import 'printer_diagnostics_tab.dart';
 import '../../utils/app_localizations.dart';
 import '../../utils/escpos_parser.dart';
 import '../../utils/logo_filter.dart';
@@ -29,7 +28,9 @@ class PrintersManagementScreen extends ConsumerStatefulWidget {
   ConsumerState<PrintersManagementScreen> createState() => _PrintersManagementScreenState();
 }
 
-class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScreen> {
+class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
   List<Printer> _printers = [];
   bool _isScanning = false;
   PrinterConfig _config = const PrinterConfig();
@@ -71,6 +72,13 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
   @override
   void initState() {
     super.initState();
+    // Created here, not lazily: a gate declined before the first build would
+    // otherwise create it inside dispose(), where the ticker cannot look up
+    // its TickerMode.
+    _tabs = TabController(length: 5, vsync: this)
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
     // Gate first, load second. `/printers` is a named route, so the menu item
     // is not the only way in — the print-options dialog pushes it directly,
     // and anything else that learns the route name would too. Guarding here
@@ -107,6 +115,7 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
 
   @override
   void dispose() {
+    _tabs.dispose();
     _businessNameController.dispose();
     _businessAddressController.dispose();
     _businessPhoneController.dispose();
@@ -442,44 +451,39 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
   /// reads as a structured settings page rather than a stack of big blocks.
   Widget _cardHeader(IconData icon, String title, {String? hint}) {
     final cs = Theme.of(context).colorScheme;
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Icon(icon, size: 22, color: cs.primary),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(title,
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.bold)),
-            ),
-          ],
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: cs.primaryContainer,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(icon, size: 24, color: cs.onPrimaryContainer),
         ),
-        if (hint != null) ...[
-          const SizedBox(height: 4),
-          Text(hint,
-              style: TextStyle(
-                  fontSize: 13, height: 1.3, color: cs.onSurfaceVariant)),
-        ],
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: hint == null ? 9 : 0),
+                child: Text(title,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+              if (hint != null) ...[
+                const SizedBox(height: 3),
+                Text(hint,
+                    style: TextStyle(
+                        fontSize: 13.5, height: 1.3, color: cs.onSurfaceVariant)),
+              ],
+            ],
+          ),
+        ),
       ],
-    );
-  }
-
-  /// Small uppercase group label to cluster related cards visually.
-  Widget _groupLabel(String text) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 10, top: 4),
-      child: Text(
-        text.toUpperCase(),
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.1,
-          color: cs.primary,
-        ),
-      ),
     );
   }
 
@@ -492,13 +496,24 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
       return const Scaffold(body: SizedBox.shrink());
     }
 
-    // Desktop layout: cap the content width and center it (horizontal padding
-    // grows with the window) instead of stretching full-bleed like a phone.
-    // `wide` gates the side-by-side printer cards.
+    // Desktop: sections in a left sidebar and the content capped and centred.
+    // Narrow tills keep the tab strip under the app bar. `wide` gates the
+    // side-by-side printer cards and is measured on the content, not the
+    // window, so the sidebar does not squeeze them.
     final screenW = MediaQuery.of(context).size.width;
+    final sideNav = screenW >= 900;
+    final contentW = screenW - (sideNav ? _sideNavWidth : 0);
     const maxContentWidth = 1160.0;
-    final sidePad = ((screenW - maxContentWidth) / 2).clamp(20.0, 400.0);
-    final wide = screenW >= 1000;
+    final sidePad = ((contentW - maxContentWidth) / 2).clamp(20.0, 400.0);
+    final wide = contentW >= 1000;
+
+    Widget page(List<Widget> children) => SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(sidePad, 24, sidePad, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: children,
+          ),
+        );
 
     return Scaffold(
       appBar: AppBar(
@@ -511,281 +526,46 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
             tooltip: _isScanning ? l10n.translate('stop_scan') : l10n.translate('scan_for_printers'),
           ),
         ],
+        bottom: sideNav ? null : TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          labelStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          tabs: [
+            Tab(icon: const Icon(Icons.print), text: l10n.translate('grp_printers')),
+            Tab(
+                icon: const Icon(Icons.monitor_heart_outlined),
+                text: l10n.translate('prt_tab_diagnostic')),
+            Tab(icon: const Icon(Icons.receipt_long), text: l10n.translate('grp_receipt')),
+            Tab(icon: const Icon(Icons.tune), text: l10n.translate('prt_tab_options')),
+            Tab(icon: const Icon(Icons.restaurant), text: l10n.translate('grp_kitchen')),
+          ],
+        ),
       ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(sidePad, 20, sidePad, 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _groupLabel(l10n.translate('grp_printers')),
+      // One page at a time and no swiping between them: on a touch till a
+      // horizontal drag on a slider or a reorderable list would otherwise flip
+      // the page.
+      body: _shell(l10n, sideNav, [
+          page([
             // Receipt + KDS printers — side by side on wide (desktop) screens.
             _printerSectionsLayout(context, l10n, wide),
 
             const SizedBox(height: 24),
 
-            // Scan controls
-            Card(
-              elevation: 3,
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _cardHeader(
-                              Icons.search, l10n.translate('scan_for_printers'),
-                              hint: l10n.translate('scan_hint')),
-                        ),
-                        if (_isScanning)
-                          const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 3),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: _isScanning ? null : _startScan,
-                            style: ElevatedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
-                              textStyle: const TextStyle(fontSize: 18),
-                            ),
-                            icon: const Icon(Icons.search, size: 28),
-                            label: Text(_isScanning ? l10n.translate('scanning') : l10n.translate('start_scan')),
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _isScanning ? _stopScan : null,
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 24),
-                              textStyle: const TextStyle(fontSize: 18),
-                            ),
-                            icon: const Icon(Icons.stop, size: 28),
-                            label: Text(l10n.translate('stop_scan')),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: _showManualNetworkPrinterDialog,
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                          textStyle: const TextStyle(fontSize: 16),
-                        ),
-                        icon: const Icon(Icons.add_link, size: 24),
-                        label: Text(l10n.translate('add_network_printer_manually')),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Available Printers
-            Card(
-              elevation: 3,
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _cardHeader(
-                              Icons.print, l10n.translate('available_printers'),
-                              hint: l10n.translate('available_printers_hint')),
-                        ),
-                        Text(
-                          '${_printers.length} ${l10n.translate('found')}',
-                          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 16),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 20),
-                    if (_printers.isEmpty)
-                      Center(
-                        child: Padding(
-                          padding: const EdgeInsets.all(40),
-                          child: Column(
-                            children: [
-                              Icon(Icons.print_disabled, size: 64, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                              const SizedBox(height: 16),
-                              Text(
-                                l10n.translate('no_printers_found'),
-                                style: const TextStyle(fontSize: 18),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                l10n.translate('click_start_scan'),
-                                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 15),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _printers.length,
-                        separatorBuilder: (_, __) => const Divider(height: 24),
-                        itemBuilder: (context, index) {
-                          final printer = _printers[index];
-                          final isReceiptPrinter = printer.address == _config.receiptPrinterAddress;
-                          final isKdsPrinter = printer.address == _config.kdsPrinterAddress;
-
-                          return ListTile(
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            leading: Icon(
-                              printer.connectionType == ConnectionType.USB
-                                  ? Icons.usb
-                                  : Icons.wifi,
-                              size: 36,
-                              color: (isReceiptPrinter || isKdsPrinter)
-                                  ? Colors.green
-                                  : null,
-                            ),
-                            title: Text(
-                              printer.name ?? l10n.translate('unknown_printer'),
-                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const SizedBox(height: 4),
-                                Text(
-                                  '${l10n.translate('type')}: ${printer.connectionType?.name ?? l10n.translate('unknown')}',
-                                  style: const TextStyle(fontSize: 15),
-                                ),
-                                if (isReceiptPrinter)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '✓ ${l10n.translate('receipt_printer')}',
-                                      style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 15),
-                                    ),
-                                  ),
-                                if (isKdsPrinter)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '✓ ${l10n.translate('kds_printer')}',
-                                      style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 15),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.more_vert, size: 28),
-                              onPressed: () {
-                                showModalBottomSheet(
-                                  context: context,
-                                  builder: (context) => Container(
-                                    padding: const EdgeInsets.all(20),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        ListTile(
-                                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                                          leading: const Icon(Icons.receipt_long, size: 32),
-                                          title: Text(
-                                            l10n.translate('set_as_receipt_printer'),
-                                            style: const TextStyle(fontSize: 18),
-                                          ),
-                                          onTap: () {
-                                            Navigator.pop(context);
-                                            _setPrinter(printer, PrinterPurpose.receipt);
-                                          },
-                                        ),
-                                        ListTile(
-                                          contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                                          enabled: _config.kdsEnabled,
-                                          leading: Icon(
-                                            Icons.restaurant,
-                                            size: 32,
-                                            color: _config.kdsEnabled ? null : Theme.of(context).colorScheme.onSurfaceVariant,
-                                          ),
-                                          title: Text(
-                                            l10n.translate('set_as_kds_printer'),
-                                            style: TextStyle(
-                                              fontSize: 18,
-                                              color: _config.kdsEnabled ? null : Theme.of(context).colorScheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                          onTap: _config.kdsEnabled
-                                              ? () {
-                                                  Navigator.pop(context);
-                                                  _setPrinter(printer, PrinterPurpose.kds);
-                                                }
-                                              : null,
-                                        ),
-                                        const Divider(height: 8),
-                                        if (isReceiptPrinter)
-                                          ListTile(
-                                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                                            leading: const Icon(Icons.print, size: 32, color: Colors.blue),
-                                            title: Text(
-                                              '${l10n.translate('test_print')} (${l10n.translate('receipt_printer')})',
-                                              style: const TextStyle(fontSize: 18, color: Colors.blue),
-                                            ),
-                                            onTap: () {
-                                              Navigator.pop(context);
-                                              _testPrint(PrinterPurpose.receipt);
-                                            },
-                                          ),
-                                        if (isKdsPrinter)
-                                          ListTile(
-                                            contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                                            leading: const Icon(Icons.print, size: 32, color: Colors.blue),
-                                            title: Text(
-                                              '${l10n.translate('test_print')} (${l10n.translate('kds_printer')})',
-                                              style: const TextStyle(fontSize: 18, color: Colors.blue),
-                                            ),
-                                            onTap: () {
-                                              Navigator.pop(context);
-                                              _testPrint(PrinterPurpose.kds);
-                                            },
-                                          ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ),
+            _buildScanCard(l10n),
 
             const SizedBox(height: 24),
 
             // Station printer routing — pool + per-station assignments
             _buildStationPrintersCard(l10n),
+          ]),
 
-            const SizedBox(height: 24),
+          page(const [PrinterDiagnosticsTab()]),
 
-            _groupLabel(l10n.translate('grp_receipt')),
+          page([
             // Business Info
             Card(
-              elevation: 3,
-              child: Padding(
+                      child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -925,8 +705,7 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
 
             // Ticket Header & Footer
             Card(
-              elevation: 3,
-              child: Padding(
+                      child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1081,11 +860,14 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
 
             const SizedBox(height: 24),
 
+            // Per-ticket field visibility (customer / store / KDS)
+            _buildTicketFieldsCard(l10n),
+          ]),
 
+          page([
             // Settings
             Card(
-              elevation: 3,
-              child: Padding(
+                      child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1238,19 +1020,125 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
 
             // Cash drawer
             _buildCashDrawerCard(l10n),
+          ]),
 
-            const SizedBox(height: 24),
+          page([_buildKitchenCard(l10n)]),
+        ]),
+    );
+  }
 
-            // Kitchen
-            _groupLabel(l10n.translate('grp_kitchen')),
-            _buildKitchenCard(l10n),
+  static const double _sideNavWidth = 280;
 
-            const SizedBox(height: 24),
+  /// Localization keys of each section: icon, name, one-line description.
+  static const List<(IconData, String, String)> _sections = [
+    (Icons.print_outlined, 'grp_printers', 'pd_nav_printers'),
+    (Icons.monitor_heart_outlined, 'prt_tab_diagnostic', 'pd_nav_diag'),
+    (Icons.receipt_long_outlined, 'grp_receipt', 'pd_nav_receipt'),
+    (Icons.tune, 'prt_tab_options', 'pd_nav_options'),
+    (Icons.restaurant_outlined, 'grp_kitchen', 'pd_nav_kitchen'),
+  ];
 
-            // Per-ticket field visibility (customer / store / KDS)
-            _buildTicketFieldsCard(l10n),
+  /// The page area: themed for a touch screen (52 px buttons, outlined
+  /// cards) and, on a desktop, with the section sidebar on its left.
+  Widget _shell(AppLocalizations l10n, bool sideNav, List<Widget> pages) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
+    final background = light ? cs.surfaceContainerLow : cs.surface;
+    final cardColor = light ? cs.surfaceContainerLowest : cs.surfaceContainer;
+    const touch = Size(64, 52);
+    final themed = theme.copyWith(
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: cardColor,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: cs.outlineVariant),
+        ),
+      ),
+      listTileTheme: theme.listTileTheme.copyWith(minVerticalPadding: 12),
+      filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(minimumSize: touch)),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+          style: OutlinedButton.styleFrom(minimumSize: touch)),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+          style: ElevatedButton.styleFrom(minimumSize: touch, elevation: 0)),
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+      segmentedButtonTheme: const SegmentedButtonThemeData(
+        style: ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 48))),
+      ),
+      dividerTheme: theme.dividerTheme.copyWith(color: cs.outlineVariant),
+    );
+    final content = ColoredBox(
+      color: background,
+      child: Theme(
+        data: themed,
+        child: KeyedSubtree(
+          key: ValueKey(_tabs.index),
+          child: pages[_tabs.index],
+        ),
+      ),
+    );
+    if (!sideNav) return content;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          width: _sideNavWidth,
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: BorderDirectional(end: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              for (var i = 0; i < _sections.length; i++)
+                _navTile(l10n, cs, i),
+            ],
+          ),
+        ),
+        Expanded(child: content),
+      ],
+    );
+  }
 
-          ],
+  Widget _navTile(AppLocalizations l10n, ColorScheme cs, int i) {
+    final (icon, title, hint) = _sections[i];
+    final selected = _tabs.index == i;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+        color: selected ? cs.primaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _tabs.index = i,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(children: [
+                Icon(icon,
+                    size: 26,
+                    color: selected ? cs.onPrimaryContainer : cs.onSurfaceVariant),
+                const SizedBox(width: 14),
+                // Title only; the one-line description is the tooltip.
+                Expanded(
+                  child: Tooltip(
+                    message: l10n.translate(hint),
+                    waitDuration: const Duration(milliseconds: 600),
+                    child: Text(l10n.translate(title),
+                        style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: selected ? cs.onPrimaryContainer : cs.onSurface)),
+                  ),
+                ),
+              ]),
+            ),
+          ),
         ),
       ),
     );
@@ -1262,25 +1150,12 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
     required List<Widget> children,
   }) {
     return Card(
-      elevation: 3,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(icon, size: 32),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ],
-            ),
+            _cardHeader(icon, title),
             const SizedBox(height: 12),
             ...children,
           ],
@@ -2157,72 +2032,65 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
     bool enabled = true,
   }) {
     final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
     final isConfigured = configuredName != null;
+    final address = purpose == PrinterPurpose.receipt
+        ? _config.receiptPrinterAddress
+        : _config.kdsPrinterAddress;
 
     return Card(
-      elevation: 3,
-      color: enabled ? null : Theme.of(context).colorScheme.surfaceContainerHighest,
+      color: enabled ? null : cs.surfaceContainerHighest,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 32, color: enabled ? null : Theme.of(context).colorScheme.onSurfaceVariant),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: enabled ? null : Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                Expanded(child: _cardHeader(icon, title, hint: subtitle)),
                 if (!enabled)
-                  Chip(
-                    label: Text(l10n.translate('disabled')),
-                    backgroundColor:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    labelStyle: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        fontSize: 15),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainer,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: cs.outlineVariant),
+                    ),
+                    child: Text(l10n.translate('disabled'),
+                        style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14)),
                   ),
               ],
             ),
-            const SizedBox(height: 20),
-            if (isConfigured)
+            const SizedBox(height: 18),
+            if (isConfigured) ...[
               Container(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.green.withValues(alpha: 0.1),
+                  color: cs.primaryContainer.withValues(alpha: enabled ? 0.35 : 0.15),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.green.withValues(alpha: 0.3), width: 2),
+                  border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      configuredType == ConnectionType.USB ? Icons.usb : Icons.wifi,
-                      color: Colors.green,
-                      size: 32,
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: cs.surface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        configuredType == ConnectionType.USB
+                            ? Icons.usb
+                            : configuredType == ConnectionType.NETWORK
+                                ? Icons.lan_outlined
+                                : Icons.bluetooth,
+                        color: cs.primary,
+                        size: 28,
+                      ),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2231,62 +2099,279 @@ class _PrintersManagementScreenState extends ConsumerState<PrintersManagementScr
                             configuredName,
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 2),
                           Text(
-                            configuredType?.name ?? l10n.translate('unknown'),
-                            style: TextStyle(fontSize: 15, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                            [
+                              configuredType?.name ?? l10n.translate('unknown'),
+                              if ((address ?? '').isNotEmpty && address != configuredName)
+                                address!,
+                            ].join(' · '),
+                            style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      icon: const Icon(Icons.print, color: Colors.blue),
-                      iconSize: 32,
-                      padding: const EdgeInsets.all(12),
-                      onPressed: enabled ? () => _testPrint(purpose) : null,
-                      tooltip: l10n.translate('test_print'),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.code, color: Colors.deepPurple),
-                      iconSize: 32,
-                      padding: const EdgeInsets.all(12),
-                      onPressed: enabled ? () => _showRawEscPosDialog(purpose) : null,
-                      tooltip: l10n.translate('send_raw_escpos'),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.close, color: Colors.red),
-                      iconSize: 32,
-                      padding: const EdgeInsets.all(12),
-                      onPressed: enabled ? () => _clearPrinter(purpose) : null,
-                      tooltip: l10n.translate('remove'),
-                    ),
                   ],
                 ),
-              )
-            else
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: enabled ? () => _testPrint(purpose) : null,
+                    icon: const Icon(Icons.print),
+                    label: Text(l10n.translate('test_print')),
+                  ),
+                  // Rare and technician-only: behind the menu, not beside
+                  // the one button a cashier needs.
+                  MenuAnchor(
+                    builder: (context, menu, _) => IconButton.outlined(
+                      constraints:
+                          const BoxConstraints(minWidth: 52, minHeight: 52),
+                      onPressed: enabled
+                          ? () => menu.isOpen ? menu.close() : menu.open()
+                          : null,
+                      icon: const Icon(Icons.more_horiz),
+                    ),
+                    menuChildren: [
+                      MenuItemButton(
+                        leadingIcon: const Icon(Icons.code),
+                        style: MenuItemButton.styleFrom(
+                            minimumSize: const Size(220, 52)),
+                        onPressed: () => _showRawEscPosDialog(purpose),
+                        child: Text(l10n.translate('send_raw_escpos')),
+                      ),
+                      MenuItemButton(
+                        leadingIcon: Icon(Icons.link_off, color: cs.error),
+                        style: MenuItemButton.styleFrom(
+                            minimumSize: const Size(220, 52),
+                            foregroundColor: cs.error),
+                        onPressed: () => _clearPrinter(purpose),
+                        child: Text(l10n.translate('remove')),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ] else
               Container(
-                padding: const EdgeInsets.all(24),
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
                 decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.grey.withValues(alpha: 0.3), width: 2),
+                  border: Border.all(color: cs.outlineVariant, width: 1.5),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
                   children: [
-                    Icon(Icons.print_disabled, color: Theme.of(context).colorScheme.outline, size: 32),
-                    const SizedBox(width: 12),
+                    Icon(Icons.print_disabled, color: cs.outline, size: 32),
+                    const SizedBox(height: 8),
                     Text(
                       l10n.translate('no_printer_configured'),
-                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 17),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.onSurfaceVariant, fontSize: 16),
                     ),
                   ],
                 ),
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Finding printers: scan, add one by IP, and give each one found a job
+  /// right on its row.
+  Widget _buildScanCard(AppLocalizations l10n) {
+    final cs = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _cardHeader(Icons.search, l10n.translate('scan_for_printers'),
+                hint: l10n.translate('scan_hint')),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                FilledButton.icon(
+                  onPressed: _isScanning ? _stopScan : _startScan,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(200, 56),
+                    textStyle: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
+                    backgroundColor: _isScanning ? cs.error : null,
+                    foregroundColor: _isScanning ? cs.onError : null,
+                  ),
+                  icon: _isScanning
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                      : const Icon(Icons.search),
+                  label: Text(_isScanning
+                      ? '${l10n.translate('scanning')}  ·  ${l10n.translate('stop_scan')}'
+                      : l10n.translate('start_scan')),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _showManualNetworkPrinterDialog,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 56),
+                    textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 16),
+                  ),
+                  icon: const Icon(Icons.add_link),
+                  label: Text(l10n.translate('add_network_printer_manually')),
+                ),
+              ],
+            ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(l10n.translate('available_printers'),
+                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.secondaryContainer,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text('${_printers.length} ${l10n.translate('found')}',
+                      style: TextStyle(color: cs.onSecondaryContainer, fontSize: 13)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (_printers.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(28),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: cs.outlineVariant),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.print_disabled, size: 44, color: cs.onSurfaceVariant),
+                    const SizedBox(height: 10),
+                    Text(l10n.translate('no_printers_found'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 4),
+                    Text(l10n.translate('click_start_scan'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.onSurfaceVariant, fontSize: 14)),
+                  ],
+                ),
+              )
+            else
+              for (final printer in _printers) _foundPrinterRow(l10n, cs, printer),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _foundPrinterRow(AppLocalizations l10n, ColorScheme cs, Printer printer) {
+    final isReceipt = printer.address != null &&
+        printer.address == _config.receiptPrinterAddress;
+    final isKds = printer.address != null && printer.address == _config.kdsPrinterAddress;
+    final inUse = isReceipt || isKds;
+
+    Widget useButton(String label, IconData icon, bool selected, VoidCallback? onTap) =>
+        selected
+            ? FilledButton.icon(
+                onPressed: onTap,
+                icon: const Icon(Icons.check),
+                label: Text(label),
+              )
+            : OutlinedButton.icon(
+                onPressed: onTap,
+                icon: Icon(icon),
+                label: Text(label),
+              );
+
+    final info = Row(
+      children: [
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: inUse ? cs.primaryContainer : cs.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(
+            printer.connectionType == ConnectionType.USB ? Icons.usb : Icons.lan_outlined,
+            color: inUse ? cs.onPrimaryContainer : cs.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(printer.name ?? l10n.translate('unknown_printer'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 2),
+              Text(
+                [
+                  printer.connectionType?.name ?? l10n.translate('unknown'),
+                  if ((printer.address ?? '').isNotEmpty && printer.address != printer.name)
+                    printer.address!,
+                ].join(' · '),
+                style: TextStyle(fontSize: 13.5, color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    final actions = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        useButton(l10n.translate('pd_use_receipt'), Icons.receipt_long, isReceipt,
+            () => _setPrinter(printer, PrinterPurpose.receipt)),
+        useButton(l10n.translate('pd_use_kitchen'), Icons.restaurant, isKds,
+            _config.kdsEnabled ? () => _setPrinter(printer, PrinterPurpose.kds) : null),
+        if (inUse)
+          IconButton.outlined(
+            constraints: const BoxConstraints(minWidth: 52, minHeight: 52),
+            tooltip: l10n.translate('test_print'),
+            onPressed: () =>
+                _testPrint(isReceipt ? PrinterPurpose.receipt : PrinterPurpose.kds),
+            icon: const Icon(Icons.print),
+          ),
+      ],
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+            color: inUse ? cs.primary.withValues(alpha: 0.4) : cs.outlineVariant),
+      ),
+      // Actions beside the printer on a desktop, under it on a narrow till.
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 640
+            ? Row(children: [
+                Expanded(child: info),
+                const SizedBox(width: 12),
+                actions,
+              ])
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [info, const SizedBox(height: 10), actions],
+              ),
       ),
     );
   }

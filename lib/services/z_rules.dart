@@ -325,6 +325,18 @@ Set<ZOpenWarning> zOpenWarnings({
   return out;
 }
 
+/// Opt-in clock close: due once the first [hhmm] o'clock after the Z
+/// opened has passed. A Z opened at 05:30 with 05:00 closes at 05:00 the
+/// next morning, never on the spot.
+bool zClockCloseDue({
+  required DateTime now,
+  required DateTime zStartedAt,
+  required String? hhmm,
+}) {
+  final at = nextCutoffAfter(zStartedAt, hhmm);
+  return at != null && !now.isBefore(at);
+}
+
 /// The first [hhmm] o'clock strictly after [from], or null when [hhmm] is
 /// null or malformed.
 DateTime? nextCutoffAfter(DateTime from, String? hhmm) {

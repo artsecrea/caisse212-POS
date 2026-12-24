@@ -309,6 +309,24 @@ const Map<String, PermissionDescription> kPermissionDescriptions = {
     subtitleKey: 'perm_pos_orders_item_price_subtitle',
   ),
 
+  // ── Cart protection (only checked while the cart lock is on) ───────────
+  'pos:cart:remove': PermissionDescription(
+    titleKey: 'perm_pos_cart_remove_title',
+    subtitleKey: 'perm_pos_cart_remove_subtitle',
+  ),
+  'pos:cart:clear': PermissionDescription(
+    titleKey: 'perm_pos_cart_clear_title',
+    subtitleKey: 'perm_pos_cart_clear_subtitle',
+  ),
+  'pos:cart:discount': PermissionDescription(
+    titleKey: 'perm_pos_cart_discount_title',
+    subtitleKey: 'perm_pos_cart_discount_subtitle',
+  ),
+  'pos:cart:price': PermissionDescription(
+    titleKey: 'perm_pos_cart_price_title',
+    subtitleKey: 'perm_pos_cart_price_subtitle',
+  ),
+
   // ── Editing someone else's order ───────────────────────────────────────
   'pos:orders:waiter:update': PermissionDescription(
     titleKey: 'perm_pos_orders_waiter_update_title',

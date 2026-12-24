@@ -277,14 +277,13 @@ chime already sounding restarts instead of being dropped as "already playing",
 and it is deliberately not gated on `_isSupported` failing for the *click*
 sounds — an operational alert should survive a UI-sound problem.
 
-### Prerequisite: SSE is OFF by default
+### SSE is always on
 
-`AppSettings.sseEnabled` defaults to **false** and there is **no polling
-fallback** for the queue. On a default terminal there is no SSE connection, so
-no `new-order` events arrive at all — no chime, no toast, and the external tab
-only shows what a manual refresh fetched. The switch is admin-only: Settings →
-**SSE listener** (`settings_screen.dart:2283`). Everything above is dormant
-until it is on.
+*Update 2026-12-21:* the `sseEnabled` switch is gone; every signed-in terminal
+keeps its SSE connection (only a signed-out terminal or a disabled account
+stops it). There is still **no polling fallback** for the queue, so a till
+whose stream is down gets no `new-order` events until it reconnects — the
+admin's Settings page shows the stream's live status.
 
 ### Filters and pagination were already implemented
 

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform, exit;
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../providers/database_providers.dart';
 import '../presentation/widgets/close_session_dialog.dart';
+import 'app_window.dart';
 import 'session_service.dart';
 
 /// Self-contained localization for the exit flow. The app's L10n is
@@ -91,20 +92,23 @@ Future<void> requestAppExit(BuildContext context, WidgetRef ref) async {
 /// `windowManager.destroy()` on its own can tear down the native window yet
 /// leave the process hung and "not responding" (the reported freeze on quit).
 ///
-/// So we fire the graceful destroy but do NOT await it, give it a brief moment
-/// to close the window, then force `exit(0)` to guarantee the process really
-/// terminates. (Pending data was already flushed by [runAppExitFlow]; anything
-/// still unsynced stays queued and flushes on next launch.) Mobile just pops.
+/// So the window is hidden at once (the cashier sees the app close), the log
+/// gets a moment to flush, and the process is ended by [AppWindow.terminate]
+/// — on Windows a TerminateProcess, because even `exit(0)` could hang in DLL
+/// teardown. Nothing here is awaited on a platform call that could block.
+/// (Pending data was already flushed by [runAppExitFlow]; anything still
+/// unsynced stays queued and flushes on next launch.) Mobile just pops.
 Future<void> hardExitApp() async {
   if (_isDesktop) {
     try {
-      await windowManager.setPreventClose(false);
-      // Not awaited — destroy() can block while the server/sockets/timers hold
-      // the isolate open; exit(0) below is the guaranteed teardown.
-      unawaited(windowManager.destroy());
-    } catch (_) {/* fall through to exit(0) */}
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    exit(0);
+      unawaited(windowManager.hide().catchError((_) {}));
+      if (!Platform.isWindows) {
+        unawaited(windowManager.setPreventClose(false).catchError((_) {}));
+        unawaited(windowManager.destroy().catchError((_) {}));
+      }
+    } catch (_) {/* terminate regardless */}
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    AppWindow.terminate();
   } else {
     await SystemNavigator.pop();
   }
@@ -255,8 +259,13 @@ Future<void> _syncBeforeExit(
     BuildContext context, WidgetRef ref, String label) async {
   final syncJob = ref.read(syncJobServiceProvider);
 
-  // Nothing queued (or offline) → don't block exit or flash a spinner.
-  if (!await syncJob.hasPendingForExit()) return;
+  // Nothing queued (or offline) → don't block exit or flash a spinner. The
+  // check counts rows; behind a busy database it must not hold the exit.
+  final pending = await syncJob
+      .hasPendingForExit()
+      .timeout(const Duration(seconds: 3), onTimeout: () => false)
+      .catchError((_) => false);
+  if (!pending) return;
 
   var spinnerShown = false;
   if (context.mounted) {

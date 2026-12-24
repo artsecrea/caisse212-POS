@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../domain/models/app_settings.dart';
@@ -66,6 +68,7 @@ class SettingsKeys {
 
   // On-screen keyboard
   static const String showOnscreenKeyboard = 'show_onscreen_keyboard';
+  static const String tapSound = 'tap_sound';
   static const String onscreenKeyboardWidthFraction = 'onscreen_keyboard_width_fraction';
   static const String autoFocusProductSearch = 'auto_focus_product_search';
   static const String showProductSearch = 'show_product_search';
@@ -88,7 +91,9 @@ class SettingsKeys {
   static const String waiterNotifyReady = 'waiter_notify_ready';
   static const String waiterNotifyCanceled = 'waiter_notify_canceled';
   static const String waiterNotifyRupture = 'waiter_notify_rupture';
-  static const String sseEnabled = 'sse_enabled';
+  /// No longer a setting: the SSE stream is always on. Kept only so a reset
+  /// clears what older builds stored.
+  static const String legacySseEnabled = 'sse_enabled';
 
   // UI settings
   static const String enableSnackBars = 'enable_snack_bars';
@@ -112,6 +117,7 @@ class SettingsKeys {
   static const String coursesEnabled = 'courses_enabled';
   static const String aSuivreEnabled = 'a_suivre_enabled';
   static const String aSuivreHoldUntilSuite = 'a_suivre_hold_until_suite';
+  static const String aSuivreMaxRounds = 'a_suivre_max_rounds';
   static const String showSuiteButton = 'show_suite_button';
   static const String showReclameButton = 'show_reclame_button';
   static const String printKitchenCancellations =
@@ -126,6 +132,10 @@ class SettingsKeys {
   static const String requireAdminToCloseUnbalanced =
       'require_admin_close_unbalanced';
   static const String disableSessionAutoClose = 'disable_session_auto_close';
+  static const String cartLockEnabled = 'cart_lock_enabled';
+  static const String cartUndoEnabled = 'cart_undo_enabled';
+  static const String cartUndoSeconds = 'cart_undo_seconds';
+  static const String cartPersistPerUser = 'cart_persist_per_user';
   static const String unpaidPromptOnSessionClose =
       'unpaid_prompt_on_session_close';
   static const String unpaidPromptOnZClose = 'unpaid_prompt_on_z_close';
@@ -134,6 +144,9 @@ class SettingsKeys {
   static const String zWarnOpenHours = 'z_warn_open_hours';
   static const String zWarnPastCutoff = 'z_warn_past_cutoff';
   static const String zWarnCutoffTime = 'z_warn_cutoff_time';
+  static const String zClockCloseEnabled = 'z_clock_close_enabled';
+  static const String zClockCloseTime = 'z_clock_close_time';
+  static const String zClockClosePrintAtLogin = 'z_clock_close_print_at_login';
   static const String printXOnSessionClose = 'print_x_on_session_close';
   static const String printDiscountsOnClose = 'print_discounts_on_close';
   static const String printOrdersListOnClose = 'print_orders_list_on_close';
@@ -426,7 +439,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       waiterNotifyReady: _prefs.getBool(SettingsKeys.waiterNotifyReady) ?? false,
       waiterNotifyCanceled: _prefs.getBool(SettingsKeys.waiterNotifyCanceled) ?? false,
       waiterNotifyRupture: _prefs.getBool(SettingsKeys.waiterNotifyRupture) ?? false,
-      sseEnabled: _prefs.getBool(SettingsKeys.sseEnabled) ?? true,
       enableSnackBars: _prefs.getBool(SettingsKeys.enableSnackBars) ?? false,
       enableCustomerDisplay: _prefs.getBool(SettingsKeys.enableCustomerDisplay) ?? false,
       autoUpdate: _prefs.getBool(SettingsKeys.autoUpdate) ?? false,
@@ -448,6 +460,8 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       aSuivreEnabled: _prefs.getBool(SettingsKeys.aSuivreEnabled) ?? false,
       aSuivreHoldUntilSuite:
           _prefs.getBool(SettingsKeys.aSuivreHoldUntilSuite) ?? false,
+      aSuivreMaxRounds:
+          (_prefs.getInt(SettingsKeys.aSuivreMaxRounds) ?? 3).clamp(1, 9),
       showSuiteButton: _prefs.getBool(SettingsKeys.showSuiteButton) ?? true,
       showReclameButton:
           _prefs.getBool(SettingsKeys.showReclameButton) ?? true,
@@ -465,6 +479,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           _prefs.getBool(SettingsKeys.requireAdminToCloseUnbalanced) ?? false,
       disableSessionAutoClose:
           _prefs.getBool(SettingsKeys.disableSessionAutoClose) ?? true,
+      cartLockEnabled: _prefs.getBool(SettingsKeys.cartLockEnabled) ?? false,
+      cartUndoEnabled: _prefs.getBool(SettingsKeys.cartUndoEnabled) ?? true,
+      cartUndoSeconds: _prefs.getInt(SettingsKeys.cartUndoSeconds) ?? 10,
+      cartPersistPerUser:
+          _prefs.getBool(SettingsKeys.cartPersistPerUser) ?? true,
       unpaidPromptOnSessionClose:
           _prefs.getBool(SettingsKeys.unpaidPromptOnSessionClose) ?? true,
       unpaidPromptOnZClose:
@@ -476,6 +495,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       zWarnPastCutoff: _prefs.getBool(SettingsKeys.zWarnPastCutoff) ?? true,
       zWarnCutoffTime:
           _prefs.getString(SettingsKeys.zWarnCutoffTime) ?? '04:00',
+      zClockCloseEnabled:
+          _prefs.getBool(SettingsKeys.zClockCloseEnabled) ?? false,
+      zClockCloseTime:
+          _prefs.getString(SettingsKeys.zClockCloseTime) ?? '05:00',
+      zClockClosePrintAtLogin:
+          _prefs.getBool(SettingsKeys.zClockClosePrintAtLogin) ?? true,
       printXOnSessionClose:
           _prefs.getBool(SettingsKeys.printXOnSessionClose) ?? true,
       printDiscountsOnClose:
@@ -510,7 +535,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       maxSplitTickets:
           (_prefs.getInt(SettingsKeys.maxSplitTickets) ?? 10).clamp(2, 50),
       agendaTimeStep: _prefs.getInt(SettingsKeys.agendaTimeStep) ?? 60,
-      showOnscreenKeyboard: _prefs.getBool(SettingsKeys.showOnscreenKeyboard) ?? true,
+      tapSound: _prefs.getBool(SettingsKeys.tapSound) ?? true,
+      showOnscreenKeyboard: _prefs.getBool(SettingsKeys.showOnscreenKeyboard) ??
+          defaultShowOnscreenKeyboard,
       autoFocusProductSearch:
           _prefs.getBool(SettingsKeys.autoFocusProductSearch) ?? true,
       showProductSearch:
@@ -821,11 +848,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = state.copyWith(openOnStartup: value);
   }
 
-  Future<void> setSseEnabled(bool value) async {
-    await _prefs.setBool(SettingsKeys.sseEnabled, value);
-    state = state.copyWith(sseEnabled: value);
-  }
-
   Future<void> setWaiterDashboardShowOwed(bool value) async {
     await _prefs.setBool(SettingsKeys.waiterDashboardShowOwed, value);
     state = state.copyWith(waiterDashboardShowOwed: value);
@@ -932,6 +954,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         aSuivreEnabled: value, coursesEnabled: value ? false : null);
   }
 
+  Future<void> setASuivreMaxRounds(int value) async {
+    final v = value.clamp(1, 9);
+    await _prefs.setInt(SettingsKeys.aSuivreMaxRounds, v);
+    state = state.copyWith(aSuivreMaxRounds: v);
+  }
+
   Future<void> setASuivreHoldUntilSuite(bool value) async {
     await _prefs.setBool(SettingsKeys.aSuivreHoldUntilSuite, value);
     state = state.copyWith(aSuivreHoldUntilSuite: value);
@@ -977,6 +1005,29 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     state = state.copyWith(disableSessionAutoClose: value);
   }
 
+  Future<void> setCartLockEnabled(bool value) async {
+    await _prefs.setBool(SettingsKeys.cartLockEnabled, value);
+    state = state.copyWith(cartLockEnabled: value);
+  }
+
+  Future<void> setCartUndoEnabled(bool value) async {
+    await _prefs.setBool(SettingsKeys.cartUndoEnabled, value);
+    state = state.copyWith(cartUndoEnabled: value);
+  }
+
+  /// Clamped to 1..120 s: past two minutes it is no longer "the tap I just
+  /// made", it is a removal.
+  Future<void> setCartUndoSeconds(int value) async {
+    final v = value.clamp(1, 120);
+    await _prefs.setInt(SettingsKeys.cartUndoSeconds, v);
+    state = state.copyWith(cartUndoSeconds: v);
+  }
+
+  Future<void> setCartPersistPerUser(bool value) async {
+    await _prefs.setBool(SettingsKeys.cartPersistPerUser, value);
+    state = state.copyWith(cartPersistPerUser: value);
+  }
+
   Future<void> setUnpaidPromptOnSessionClose(bool value) async {
     await _prefs.setBool(SettingsKeys.unpaidPromptOnSessionClose, value);
     state = state.copyWith(unpaidPromptOnSessionClose: value);
@@ -1010,6 +1061,21 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setZWarnCutoffTime(String value) async {
     await _prefs.setString(SettingsKeys.zWarnCutoffTime, value);
     state = state.copyWith(zWarnCutoffTime: value);
+  }
+
+  Future<void> setZClockCloseEnabled(bool value) async {
+    await _prefs.setBool(SettingsKeys.zClockCloseEnabled, value);
+    state = state.copyWith(zClockCloseEnabled: value);
+  }
+
+  Future<void> setZClockCloseTime(String value) async {
+    await _prefs.setString(SettingsKeys.zClockCloseTime, value);
+    state = state.copyWith(zClockCloseTime: value);
+  }
+
+  Future<void> setZClockClosePrintAtLogin(bool value) async {
+    await _prefs.setBool(SettingsKeys.zClockClosePrintAtLogin, value);
+    state = state.copyWith(zClockClosePrintAtLogin: value);
   }
 
   Future<void> setPrintXOnSessionClose(bool value) async {
@@ -1207,6 +1273,11 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     return true;
   }
 
+  Future<void> setTapSound(bool value) async {
+    await _prefs.setBool(SettingsKeys.tapSound, value);
+    state = state.copyWith(tapSound: value);
+  }
+
   Future<void> setShowOnscreenKeyboard(bool value) async {
     await _prefs.setBool(SettingsKeys.showOnscreenKeyboard, value);
     state = state.copyWith(showOnscreenKeyboard: value);
@@ -1365,7 +1436,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     await _prefs.remove(SettingsKeys.buttonOrder);
     await _prefs.remove(SettingsKeys.actionButtonAlignment);
     await _prefs.remove(SettingsKeys.openOnStartup);
-    await _prefs.remove(SettingsKeys.sseEnabled);
+    await _prefs.remove(SettingsKeys.legacySseEnabled);
     await _prefs.remove(SettingsKeys.printOrdersListOnClose);
     await _prefs.remove(SettingsKeys.printProductSummaryOnClose);
     await _prefs.remove(kZReportHiddenSectionsKey);
@@ -1417,6 +1488,12 @@ final componentGroupDisplayModeProvider =
 final currencyProvider = Provider<String>((ref) {
   return ref.watch(settingsProvider).currency;
 });
+
+/// The in-app keyboard is for desktop touch tills. Phones and tablets have
+/// their own, and the two stacked on top of each other, so it starts off
+/// there; a choice already saved on the device still wins.
+bool get defaultShowOnscreenKeyboard =>
+    kIsWeb || !(Platform.isAndroid || Platform.isIOS);
 
 final showOnscreenKeyboardProvider = Provider<bool>((ref) {
   return ref.watch(settingsProvider).showOnscreenKeyboard;

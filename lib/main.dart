@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'services/remote_cart_service.dart';
+import 'services/remote_screen.dart';
 import 'dart:async';
 import 'package:caisse212/presentation/widgets/printers_management_screen.dart';
 import 'package:caisse212/presentation/widgets/update_ready_banner.dart';
 import 'package:caisse212/presentation/widgets/account_block_watcher.dart';
+import 'package:caisse212/presentation/widgets/z_clock_close_watcher.dart';
 import 'package:caisse212/presentation/widgets/reauth_overlay.dart';
 import 'package:caisse212/providers/reauth_provider.dart';
 import 'package:caisse212/services/remote_command_service.dart';
@@ -33,6 +36,7 @@ import 'package:caisse212/services/session_service.dart';
 import 'package:caisse212/services/server_startup_service.dart';
 import 'package:caisse212/services/activity_log_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'services/cart_persistence_service.dart';
 import 'services/autostart_service.dart';
 import 'services/network_watch_service.dart';
 import 'services/prefs_recovery_service.dart';
@@ -405,6 +409,9 @@ class _GlobalSoundWrapperState extends ConsumerState<GlobalSoundWrapper> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) {
+        // Read at tap time, not by switching the wrapper off: dropping the
+        // Listener would remount the whole app below it.
+        if (!ref.read(settingsProvider).tapSound) return;
         try {
           ref.read(soundServiceProvider).gestureTap();
         } catch (e) {
@@ -610,6 +617,10 @@ class _MyAppState extends ConsumerState<MyApp>
     // navigated away. The provider is a no-op when SSE is disabled or no user
     // is logged in, so this costs nothing on a terminal that does not use it.
     ref.watch(sseLifecycleProvider);
+    // Each user's cart on disk, written on every change (cart protection).
+    ref.watch(cartPersistenceProvider);
+    // The owner's remote cart panel: sees every cart / screen change.
+    ref.watch(remoteCartServiceProvider);
 
     // Network watch: checks internet, router, cloud server and network
     // printers every few minutes for as long as the app runs, so an outage
@@ -619,6 +630,8 @@ class _MyAppState extends ConsumerState<MyApp>
     final app = MaterialApp(
       title: 'caisse212',
       navigatorKey: appNavigatorKey,
+      // Which screen is up, for the owner's remote cart panel.
+      navigatorObservers: [RemoteScreenObserver.instance],
       builder: (context, child) {
         // Update localization provider whenever context changes
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -636,6 +649,11 @@ class _MyAppState extends ConsumerState<MyApp>
           final keyboardWidth = ref.read(onscreenKeyboardWidthFractionProvider);
           if (showKeyboard) {
             result = OnscreenKeyboard.builder(
+              // Pinned: on iOS/Android the package defaults to its phone
+              // layout (tall 4:3, emoji page, padded rows), which on an iPad
+              // shows emojis and wide gaps between letters. Every device gets
+              // the same keyboard as the Windows tills.
+              layout: const DesktopKeyboardLayout(),
               width: (context) => MediaQuery.sizeOf(context).width * keyboardWidth,
             )(context, child);
           } else {
@@ -652,6 +670,7 @@ class _MyAppState extends ConsumerState<MyApp>
           children: [
             UpdateWatcher(navigatorKey: appNavigatorKey),
             AccountBlockWatcher(navigatorKey: appNavigatorKey),
+            ZClockCloseWatcher(navigatorKey: appNavigatorKey),
             Expanded(child: result),
           ],
         );
@@ -735,7 +754,6 @@ class _MyAppState extends ConsumerState<MyApp>
         '/printers': (context) => const PrintersManagementScreen(),
         '/api-tester': (context) => const ApiTesterScreen(),
         '/agenda': (context) => const AgendaScreen(),
-        '/booking': (context) => const AgendaScreen(),
         '/dashboard': (context) => const DashboardScreen(),
         '/notes': (context) => const NotesScreen(),
         '/refunds': (context) => const RefundsScreen(),

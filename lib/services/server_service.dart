@@ -332,6 +332,9 @@ class ServerService {
         'coursesEnabled': _ref.read(settingsProvider).coursesEnabled,
         // The alternative to courses: lines may carry `toFollow: true`.
         'aSuivreEnabled': _ref.read(settingsProvider).aSuivreEnabled,
+        // Lines may carry `followRound: 1..n`. The till's panel stops at this
+        // many; the API itself accepts up to 9.
+        'aSuivreMaxRounds': _ref.read(settingsProvider).aSuivreMaxRounds,
         // Lets a client show or hide its own call-related UI, and makes a
         // "nothing rings" report answerable from one curl.
         'waiterCallsEnabled': _ref.read(settingsProvider).waiterCallEnabled,
@@ -3406,8 +3409,10 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
             unitaryTva: drift.Value(unitTva),
             note: drift.Value(productNote),
             courseNo: drift.Value(productCourse),
-            // Optional `toFollow: true` from a client: hold the line for a Suite.
-            toFollow: drift.Value(productJson['toFollow'] == true),
+            // Optional `followRound` (or bare `toFollow: true` = round 1)
+            // from a client: hold the line for that Suite.
+            toFollow: drift.Value(followRoundFromWire(productJson) > 0),
+            followRound: drift.Value(followRoundFromWire(productJson)),
             state: drift.Value(state),
             zDay: drift.Value(zDay),
           ),
@@ -4498,7 +4503,8 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
           unitaryTva: drift.Value(unitTva),
           note: drift.Value(productNote),
           courseNo: drift.Value(productCourse),
-          toFollow: drift.Value(json['toFollow'] == true),
+          toFollow: drift.Value(followRoundFromWire(json) > 0),
+          followRound: drift.Value(followRoundFromWire(json)),
           state: const drift.Value('PENDING'),
           zDay: drift.Value(addZDay),
         ),
@@ -4687,6 +4693,8 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
     // "À suivre": a line still waiting for its Suite is either kept off the
     // board (hold mode) or shown flagged so the cook preps but does not fire.
     final followSettings = _ref.read(settingsProvider);
+    // A row from before rounds (or a bare waiter `toFollow`) is round 1.
+    int roundOf(OrderProduct op) => op.followRound > 0 ? op.followRound : 1;
     bool waitingForSuite(OrderProduct op) =>
         followSettings.aSuivreEnabled &&
         op.toFollow &&
@@ -4770,6 +4778,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
                 doneAt: kitchenDoneAt(orderProduct),
                 prepMinutes: linkedPrep[lp],
                 toFollow: waiting,
+                followRound: waiting ? roundOf(orderProduct) : null,
               ));
             }
           }
@@ -4845,6 +4854,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
         prepMinutes: product.preparingDuration as int?,
         removedComponents: removed,
         toFollow: waiting,
+        followRound: waiting ? roundOf(orderProduct) : null,
       ));
     }
 

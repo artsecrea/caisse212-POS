@@ -73,6 +73,9 @@ dependencies:
   desktop_updater: ^1.4.0
   package_info_plus: ^8.0.0
   window_manager: ^0.4.3
+  # Printer queues read straight from winspool + the registry (diagnostics).
+  ffi: ^2.1.4
+  win32: ^5.15.0
   open_filex: ^4.5.0
   permission_handler: ^11.3.0
   crypto: ^3.0.3

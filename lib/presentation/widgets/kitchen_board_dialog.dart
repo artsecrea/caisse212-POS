@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'cart_lock_ui.dart' show switchCartToOrder;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -62,7 +63,7 @@ class _KitchenBoardState extends ConsumerState<_KitchenBoard> {
     if (open != true || !mounted) return;
     final order = await ref.read(orderRepositoryProvider).getOrderById(orderId);
     if (order == null || !mounted) return;
-    ref.read(orderProvider.notifier).loadOrder(order);
+    switchCartToOrder(context, ref, order);
     Navigator.of(context).pop();
   }
 

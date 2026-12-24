@@ -199,6 +199,10 @@ class SocketOrderProductModel {
   /// it before the Suite. Omitted from the JSON when false.
   final bool toFollow;
 
+  /// Which à-suivre round a waiting line is in (1, 2…); null when the line
+  /// is not waiting. Lets a kitchen screen tell the mains from the desserts.
+  final int? followRound;
+
   SocketOrderProductModel({
     required this.id,
     required this.productId,
@@ -223,6 +227,7 @@ class SocketOrderProductModel {
     this.prepMinutes,
     this.removedComponents = const [],
     this.toFollow = false,
+    this.followRound,
   });
 
   Map<String, dynamic> toJson() {
@@ -251,6 +256,7 @@ class SocketOrderProductModel {
       if (prepMinutes != null) 'prepMinutes': prepMinutes,
       if (removedComponents.isNotEmpty) 'removedComponents': removedComponents,
       if (toFollow) 'toFollow': true,
+      if (toFollow && followRound != null) 'followRound': followRound,
     };
   }
 
@@ -285,6 +291,7 @@ class SocketOrderProductModel {
               .toList() ??
           const [],
       toFollow: json['toFollow'] == true,
+      followRound: (json['followRound'] as num?)?.toInt(),
     );
   }
 }

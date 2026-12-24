@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import '../../services/remote_screen.dart';
 import 'package:flutter/gestures.dart' show GestureBinding, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -718,6 +719,8 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
   @override
   void initState() {
     super.initState();
+    // The owner's remote cart panel reports PAYMENT and refuses edits now.
+    RemoteScreenObserver.instance.paymentOpened();
     if (widget.forceSplitOpen) _splitPanelOverride = true;
     final tInit = widget.perfSince?.elapsedMilliseconds;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -733,6 +736,7 @@ class _PaymentScreenState extends ConsumerState<PaymentScreen> {
 
   @override
   void dispose() {
+    RemoteScreenObserver.instance.paymentClosed();
     _ticketsScrollController.dispose();
     super.dispose();
   }

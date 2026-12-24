@@ -52,6 +52,12 @@ class OrderProducts extends Table {
   /// works in one or the other, never both (see `AppSettings.aSuivreEnabled`).
   BoolColumn get toFollow => boolean().withDefault(const Constant(false))();
 
+  /// Which "à suivre" the line waits in: 1, 2, 3… (0 = sent now). A Suite
+  /// releases the lowest round still waiting, so a table can hold its mains
+  /// and its desserts separately. [toFollow] stays the "> 0" flag for readers
+  /// that predate rounds (the KDS, the waiter API).
+  IntColumn get followRound => integer().withDefault(const Constant(0))();
+
   /// When a Suite released this à-suivre line. Null on a line still waiting
   /// (and on every line that was never à suivre).
   DateTimeColumn get followReleasedAt => dateTime().nullable()();

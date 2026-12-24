@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'cart_lock_ui.dart' show runCartChange;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -95,7 +96,11 @@ Future<void> showSalesChannelPicker(BuildContext context, WidgetRef ref) async {
       if (c.id == picked) to = c;
     }
   }
-  final ok = await ref.read(orderProvider.notifier).setSalesChannel(to);
+  var ok = true;
+  final allowed = await runCartChange(context, ref, () async {
+    ok = await ref.read(orderProvider.notifier).setSalesChannel(to);
+  });
+  if (!allowed) return;
   if (!ok && context.mounted) {
     SnackBarHelper.error(context, l10n.translate('sales_channel_paid_locked'));
   }
@@ -132,8 +137,12 @@ Future<bool> confirmChannelForOrderType(
       ],
     ),
   );
-  if (confirmed != true) return false;
-  final ok = await notifier.setSalesChannel(null);
+  if (confirmed != true || !context.mounted) return false;
+  var ok = true;
+  final allowed = await runCartChange(context, ref, () async {
+    ok = await notifier.setSalesChannel(null);
+  });
+  if (!allowed) return false;
   if (!ok && context.mounted) {
     SnackBarHelper.error(context, l10n.translate('sales_channel_paid_locked'));
   }

@@ -102,6 +102,20 @@ class Permissions {
   // Manual Discount
   static const String manualDiscount = 'pos:manualDiscount';
 
+  // Cart protection (docs/CART_PROTECTION_CONTRACT.md). Only checked while
+  // the admin's "lock the cart" setting is on; whoever holds one does that
+  // action alone, anyone else needs a holder's PIN / badge / password.
+  // `pos:cart:*` grants all four. NOT yet seeded by the backend: until it is,
+  // only admins hold them, so every locked change needs an admin.
+  /// Take articles off: remove a line, lower a quantity, drop a paid extra.
+  static const String cartRemove = 'pos:cart:remove';
+  /// Empty the whole cart.
+  static const String cartClear = 'pos:cart:clear';
+  /// Apply or raise a discount (order or line).
+  static const String cartDiscount = 'pos:cart:discount';
+  /// Lower a unit price, the delivery fee, or switch to a cheaper channel.
+  static const String cartPrice = 'pos:cart:price';
+
   // Refunds. Seeded server-side by V148: POS_ADMIN and POS_SUPERVISOR hold all
   // four, POS_CASHIER holds view + create. `waste` and `amount:override` are the
   // two that can hide money or stock, which is why they sit with the supervisor.

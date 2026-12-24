@@ -136,7 +136,6 @@ class RemoteConfigService {
     'bulkSyncSize': _Key(_int(1, 1000), (n, v) => n.setBulkSyncSize(v)),
     'autoSyncDurationMinutes':
         _Key(_int(1, 1440), (n, v) => n.setAutoSyncDuration(v)),
-    'sseEnabled': _flag((n, v) => n.setSseEnabled(v)),
     'enableSnackBars': _flag((n, v) => n.setEnableSnackBars(v)),
     'enableCustomerDisplay': _flag((n, v) => n.setEnableCustomerDisplay(v)),
     'autoUpdate': _flag((n, v) => n.setAutoUpdate(v)),
@@ -176,6 +175,7 @@ class RemoteConfigService {
     }),
     'notePresets': _Key((v) => _textList(v), (n, v) => n.setNotePresets(v)),
     'showOnscreenKeyboard': _flag((n, v) => n.setShowOnscreenKeyboard(v)),
+    'tapSound': _flag((n, v) => n.setTapSound(v)),
     'onscreenKeyboardWidthFraction': _Key(
         _double(0.2, 1.0), (n, v) => n.setOnscreenKeyboardWidthFraction(v)),
     'productCardSize': _Key(_int(1, 5), (n, v) => n.setProductCardSize(v)),

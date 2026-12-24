@@ -53,6 +53,8 @@ import 'tables/pending_notification_table.dart';
 import 'tables/order_number_counter_table.dart';
 import 'tables/expense_table.dart';
 import 'tables/sales_channel_table.dart';
+import 'tables/cart_void_table.dart';
+import 'tables/user_cart_table.dart';
 import '../../utils/pos_log.dart';
 
 part 'app_database.g.dart';
@@ -111,6 +113,8 @@ part 'app_database.g.dart';
   ExpenseCategories,
   SalesChannels,
   SalesChannelPrices,
+  CartVoids,
+  UserCarts,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
@@ -145,7 +149,7 @@ class AppDatabase extends _$AppDatabase {
   ];
 
   @override
-  int get schemaVersion => 73;
+  int get schemaVersion => 75;
 
   @override
   MigrationStrategy get migration {
@@ -1215,6 +1219,26 @@ class AppDatabase extends _$AppDatabase {
           // Floor plans cached for the table picker (GET /pos/floor-plans).
           try {
             await m.createTable(floorPlans);
+          } catch (e) {/* may already exist */}
+        }
+        if (from < 74) {
+          // Numbered "à suivre" rounds. A line marked before rounds existed
+          // was the one and only à suivre: round 1.
+          try {
+            await customStatement(
+                'ALTER TABLE order_products ADD COLUMN follow_round INTEGER NOT NULL DEFAULT 0;');
+          } catch (e) {/* may already exist */}
+          await customStatement(
+              'UPDATE order_products SET follow_round = 1 WHERE to_follow = 1 AND follow_round = 0;');
+        }
+        if (from < 75) {
+          // Cart protection: value taken off a cart before it was saved, and
+          // each user's cart kept on disk.
+          try {
+            await m.createTable(cartVoids);
+          } catch (e) {/* may already exist */}
+          try {
+            await m.createTable(userCarts);
           } catch (e) {/* may already exist */}
         }
       },

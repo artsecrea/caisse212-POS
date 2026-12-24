@@ -5574,7 +5574,17 @@ class PrintingService {
       // Flattened to (header?, item) rows so the body below is untouched —
       // one section header is emitted before the first line that needs it.
       final rows = <({String? header, OrderItem item})>[];
-      if (splitFollow) {
+      // A Suite fires exactly one round: say which, so the cook reading
+      // "TO FOLLOW 2" knows the mains already went.
+      final suiteRound = purpose == KdsPrintPurpose.suite
+          ? _singleFollowRound(items)
+          : null;
+      if (suiteRound != null) {
+        final label = _text('a_suivre', fallback: 'A SUIVRE');
+        for (var k = 0; k < items.length; k++) {
+          rows.add((header: k == 0 ? '$label $suiteRound' : null, item: items[k]));
+        }
+      } else if (splitFollow) {
         final now = [
           for (final i in items)
             if (!waitsForSuite(i, followSettings)) i
@@ -5586,9 +5596,20 @@ class PrintingService {
         for (final i in now) {
           rows.add((header: null, item: i));
         }
+        // One heading per round, lowest first — the order they will be
+        // fired in. A single round keeps the plain "A SUIVRE" heading.
         final label = _text('a_suivre', fallback: 'A SUIVRE');
-        for (var k = 0; k < later.length; k++) {
-          rows.add((header: k == 0 ? label : null, item: later[k]));
+        final rounds = later.map((i) => i.followRound).toSet().toList()
+          ..sort();
+        for (final r in rounds) {
+          final own = [
+            for (final i in later)
+              if (i.followRound == r) i
+          ];
+          final heading = rounds.length > 1 ? '$label $r' : label;
+          for (var k = 0; k < own.length; k++) {
+            rows.add((header: k == 0 ? heading : null, item: own[k]));
+          }
         }
       } else if (splitCourses) {
         groupByCourse<OrderItem>(items, (i) => i.courseNo)
@@ -7496,6 +7517,36 @@ class PrintingService {
         of: removed.afterKitchenAmount
       );
         bytes += kv(_translate('removed_total'), cash(removed.amount),
+            bold: true);
+      }
+
+      // Money taken off carts before they were saved, and discounts / lower
+      // prices, per person (cart protection). Never subtracted from anything:
+      // none of it was a sale. Printed only when there is some.
+      final voids = s.cartVoids;
+      if (!voids.isEmpty && shows(ZReportSection.cartVoids)) {
+        bytes += section(++sec, _translate('cart_voids_title'));
+        bytes += triple(_translate('cart_voids_person'), _translate('qty'),
+            _translate('amount'),
+            underline: true);
+        for (final row in voids.byActor) {
+          bytes += triple(row.name, '${row.count}', cash(row.amount),
+              of: row.count + row.amount.abs());
+        }
+        bytes += thinRule();
+        bytes += kv(_translate('cart_voids_articles'),
+            cash(voids.articlesAmount),
+            of: voids.articlesAmount);
+        bytes += kv(_translate('cart_voids_reductions'),
+            cash(voids.reductionsAmount),
+            of: voids.reductionsAmount);
+        bytes += kv(_translate('cart_voids_undo'),
+            '${voids.undoCount} / ${cash(voids.undoAmount)}',
+            of: voids.undoCount);
+        bytes += kv(_translate('cart_voids_approved'),
+            cash(voids.approvedAmount),
+            of: voids.approvedAmount);
+        bytes += kv(_translate('cart_voids_total'), cash(voids.amount),
             bold: true);
       }
 
@@ -9491,4 +9542,15 @@ class PrintingService {
     _printAlertController.close();
     _printQueue.dispose();
   }
+}
+
+/// The à-suivre round every line of [items] shares, or null when they are in
+/// none or in several. A Suite releases exactly one round, so its ticket
+/// always has one.
+int? _singleFollowRound(List<OrderItem> items) {
+  final rounds = {
+    for (final i in items)
+      if (i.followRound > 0) i.followRound
+  };
+  return rounds.length == 1 ? rounds.first : null;
 }

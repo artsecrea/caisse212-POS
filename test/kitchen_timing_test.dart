@@ -45,6 +45,7 @@ void main() {
         orderTicketPrintedQuantity: 0,
         canceledQuantity: 0,
         toFollow: false,
+        followRound: 0,
         kitchenAt: kitchenAt,
         preparingAt: preparingAt,
         kdsPrintedAt: kdsPrintedAt,

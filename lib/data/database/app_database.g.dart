@@ -14534,6 +14534,18 @@ class $OrderProductsTable extends OrderProducts
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _followRoundMeta = const VerificationMeta(
+    'followRound',
+  );
+  @override
+  late final GeneratedColumn<int> followRound = GeneratedColumn<int>(
+    'follow_round',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _followReleasedAtMeta = const VerificationMeta(
     'followReleasedAt',
   );
@@ -14714,6 +14726,7 @@ class $OrderProductsTable extends OrderProducts
     state,
     courseNo,
     toFollow,
+    followRound,
     followReleasedAt,
     kdsPrintedAt,
     kdsPrintedQuantity,
@@ -14868,6 +14881,15 @@ class $OrderProductsTable extends OrderProducts
       context.handle(
         _toFollowMeta,
         toFollow.isAcceptableOrUnknown(data['to_follow']!, _toFollowMeta),
+      );
+    }
+    if (data.containsKey('follow_round')) {
+      context.handle(
+        _followRoundMeta,
+        followRound.isAcceptableOrUnknown(
+          data['follow_round']!,
+          _followRoundMeta,
+        ),
       );
     }
     if (data.containsKey('follow_released_at')) {
@@ -15057,6 +15079,10 @@ class $OrderProductsTable extends OrderProducts
         DriftSqlType.bool,
         data['${effectivePrefix}to_follow'],
       )!,
+      followRound: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}follow_round'],
+      )!,
       followReleasedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}follow_released_at'],
@@ -15169,6 +15195,12 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
   /// works in one or the other, never both (see `AppSettings.aSuivreEnabled`).
   final bool toFollow;
 
+  /// Which "à suivre" the line waits in: 1, 2, 3… (0 = sent now). A Suite
+  /// releases the lowest round still waiting, so a table can hold its mains
+  /// and its desserts separately. [toFollow] stays the "> 0" flag for readers
+  /// that predate rounds (the KDS, the waiter API).
+  final int followRound;
+
   /// When a Suite released this à-suivre line. Null on a line still waiting
   /// (and on every line that was never à suivre).
   final DateTime? followReleasedAt;
@@ -15230,6 +15262,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     required this.state,
     this.courseNo,
     required this.toFollow,
+    required this.followRound,
     this.followReleasedAt,
     this.kdsPrintedAt,
     required this.kdsPrintedQuantity,
@@ -15285,6 +15318,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       map['course_no'] = Variable<int>(courseNo);
     }
     map['to_follow'] = Variable<bool>(toFollow);
+    map['follow_round'] = Variable<int>(followRound);
     if (!nullToAbsent || followReleasedAt != null) {
       map['follow_released_at'] = Variable<DateTime>(followReleasedAt);
     }
@@ -15359,6 +15393,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
           ? const Value.absent()
           : Value(courseNo),
       toFollow: Value(toFollow),
+      followRound: Value(followRound),
       followReleasedAt: followReleasedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(followReleasedAt),
@@ -15421,6 +15456,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       state: serializer.fromJson<String>(json['state']),
       courseNo: serializer.fromJson<int?>(json['courseNo']),
       toFollow: serializer.fromJson<bool>(json['toFollow']),
+      followRound: serializer.fromJson<int>(json['followRound']),
       followReleasedAt: serializer.fromJson<DateTime?>(
         json['followReleasedAt'],
       ),
@@ -15466,6 +15502,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       'state': serializer.toJson<String>(state),
       'courseNo': serializer.toJson<int?>(courseNo),
       'toFollow': serializer.toJson<bool>(toFollow),
+      'followRound': serializer.toJson<int>(followRound),
       'followReleasedAt': serializer.toJson<DateTime?>(followReleasedAt),
       'kdsPrintedAt': serializer.toJson<DateTime?>(kdsPrintedAt),
       'kdsPrintedQuantity': serializer.toJson<double>(kdsPrintedQuantity),
@@ -15505,6 +15542,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     String? state,
     Value<int?> courseNo = const Value.absent(),
     bool? toFollow,
+    int? followRound,
     Value<DateTime?> followReleasedAt = const Value.absent(),
     Value<DateTime?> kdsPrintedAt = const Value.absent(),
     double? kdsPrintedQuantity,
@@ -15541,6 +15579,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     state: state ?? this.state,
     courseNo: courseNo.present ? courseNo.value : this.courseNo,
     toFollow: toFollow ?? this.toFollow,
+    followRound: followRound ?? this.followRound,
     followReleasedAt: followReleasedAt.present
         ? followReleasedAt.value
         : this.followReleasedAt,
@@ -15590,6 +15629,9 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
       state: data.state.present ? data.state.value : this.state,
       courseNo: data.courseNo.present ? data.courseNo.value : this.courseNo,
       toFollow: data.toFollow.present ? data.toFollow.value : this.toFollow,
+      followRound: data.followRound.present
+          ? data.followRound.value
+          : this.followRound,
       followReleasedAt: data.followReleasedAt.present
           ? data.followReleasedAt.value
           : this.followReleasedAt,
@@ -15645,6 +15687,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
           ..write('state: $state, ')
           ..write('courseNo: $courseNo, ')
           ..write('toFollow: $toFollow, ')
+          ..write('followRound: $followRound, ')
           ..write('followReleasedAt: $followReleasedAt, ')
           ..write('kdsPrintedAt: $kdsPrintedAt, ')
           ..write('kdsPrintedQuantity: $kdsPrintedQuantity, ')
@@ -15684,6 +15727,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
     state,
     courseNo,
     toFollow,
+    followRound,
     followReleasedAt,
     kdsPrintedAt,
     kdsPrintedQuantity,
@@ -15722,6 +15766,7 @@ class OrderProduct extends DataClass implements Insertable<OrderProduct> {
           other.state == this.state &&
           other.courseNo == this.courseNo &&
           other.toFollow == this.toFollow &&
+          other.followRound == this.followRound &&
           other.followReleasedAt == this.followReleasedAt &&
           other.kdsPrintedAt == this.kdsPrintedAt &&
           other.kdsPrintedQuantity == this.kdsPrintedQuantity &&
@@ -15758,6 +15803,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
   final Value<String> state;
   final Value<int?> courseNo;
   final Value<bool> toFollow;
+  final Value<int> followRound;
   final Value<DateTime?> followReleasedAt;
   final Value<DateTime?> kdsPrintedAt;
   final Value<double> kdsPrintedQuantity;
@@ -15792,6 +15838,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     this.state = const Value.absent(),
     this.courseNo = const Value.absent(),
     this.toFollow = const Value.absent(),
+    this.followRound = const Value.absent(),
     this.followReleasedAt = const Value.absent(),
     this.kdsPrintedAt = const Value.absent(),
     this.kdsPrintedQuantity = const Value.absent(),
@@ -15827,6 +15874,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     this.state = const Value.absent(),
     this.courseNo = const Value.absent(),
     this.toFollow = const Value.absent(),
+    this.followRound = const Value.absent(),
     this.followReleasedAt = const Value.absent(),
     this.kdsPrintedAt = const Value.absent(),
     this.kdsPrintedQuantity = const Value.absent(),
@@ -15864,6 +15912,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     Expression<String>? state,
     Expression<int>? courseNo,
     Expression<bool>? toFollow,
+    Expression<int>? followRound,
     Expression<DateTime>? followReleasedAt,
     Expression<DateTime>? kdsPrintedAt,
     Expression<double>? kdsPrintedQuantity,
@@ -15900,6 +15949,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
       if (state != null) 'state': state,
       if (courseNo != null) 'course_no': courseNo,
       if (toFollow != null) 'to_follow': toFollow,
+      if (followRound != null) 'follow_round': followRound,
       if (followReleasedAt != null) 'follow_released_at': followReleasedAt,
       if (kdsPrintedAt != null) 'kds_printed_at': kdsPrintedAt,
       if (kdsPrintedQuantity != null)
@@ -15939,6 +15989,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     Value<String>? state,
     Value<int?>? courseNo,
     Value<bool>? toFollow,
+    Value<int>? followRound,
     Value<DateTime?>? followReleasedAt,
     Value<DateTime?>? kdsPrintedAt,
     Value<double>? kdsPrintedQuantity,
@@ -15974,6 +16025,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
       state: state ?? this.state,
       courseNo: courseNo ?? this.courseNo,
       toFollow: toFollow ?? this.toFollow,
+      followRound: followRound ?? this.followRound,
       followReleasedAt: followReleasedAt ?? this.followReleasedAt,
       kdsPrintedAt: kdsPrintedAt ?? this.kdsPrintedAt,
       kdsPrintedQuantity: kdsPrintedQuantity ?? this.kdsPrintedQuantity,
@@ -16054,6 +16106,9 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
     if (toFollow.present) {
       map['to_follow'] = Variable<bool>(toFollow.value);
     }
+    if (followRound.present) {
+      map['follow_round'] = Variable<int>(followRound.value);
+    }
     if (followReleasedAt.present) {
       map['follow_released_at'] = Variable<DateTime>(followReleasedAt.value);
     }
@@ -16123,6 +16178,7 @@ class OrderProductsCompanion extends UpdateCompanion<OrderProduct> {
           ..write('state: $state, ')
           ..write('courseNo: $courseNo, ')
           ..write('toFollow: $toFollow, ')
+          ..write('followRound: $followRound, ')
           ..write('followReleasedAt: $followReleasedAt, ')
           ..write('kdsPrintedAt: $kdsPrintedAt, ')
           ..write('kdsPrintedQuantity: $kdsPrintedQuantity, ')
@@ -35558,6 +35614,1361 @@ class SalesChannelPricesCompanion
   }
 }
 
+class $CartVoidsTable extends CartVoids
+    with TableInfo<$CartVoidsTable, CartVoid> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CartVoidsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    hasAutoIncrement: true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'PRIMARY KEY AUTOINCREMENT',
+    ),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _isUndoMeta = const VerificationMeta('isUndo');
+  @override
+  late final GeneratedColumn<bool> isUndo = GeneratedColumn<bool>(
+    'is_undo',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_undo" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<int> userId = GeneratedColumn<int>(
+    'user_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _actorIdMeta = const VerificationMeta(
+    'actorId',
+  );
+  @override
+  late final GeneratedColumn<int> actorId = GeneratedColumn<int>(
+    'actor_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _actorNameMeta = const VerificationMeta(
+    'actorName',
+  );
+  @override
+  late final GeneratedColumn<String> actorName = GeneratedColumn<String>(
+    'actor_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedByIdMeta = const VerificationMeta(
+    'approvedById',
+  );
+  @override
+  late final GeneratedColumn<int> approvedById = GeneratedColumn<int>(
+    'approved_by_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedByNameMeta = const VerificationMeta(
+    'approvedByName',
+  );
+  @override
+  late final GeneratedColumn<String> approvedByName = GeneratedColumn<String>(
+    'approved_by_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
+  @override
+  late final GeneratedColumn<int> sessionId = GeneratedColumn<int>(
+    'session_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _zIdMeta = const VerificationMeta('zId');
+  @override
+  late final GeneratedColumn<int> zId = GeneratedColumn<int>(
+    'z_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _orderIdMeta = const VerificationMeta(
+    'orderId',
+  );
+  @override
+  late final GeneratedColumn<int> orderId = GeneratedColumn<int>(
+    'order_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _orderCodeMeta = const VerificationMeta(
+    'orderCode',
+  );
+  @override
+  late final GeneratedColumn<String> orderCode = GeneratedColumn<String>(
+    'order_code',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _productIdMeta = const VerificationMeta(
+    'productId',
+  );
+  @override
+  late final GeneratedColumn<int> productId = GeneratedColumn<int>(
+    'product_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _productNameMeta = const VerificationMeta(
+    'productName',
+  );
+  @override
+  late final GeneratedColumn<String> productName = GeneratedColumn<String>(
+    'product_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _variantNameMeta = const VerificationMeta(
+    'variantName',
+  );
+  @override
+  late final GeneratedColumn<String> variantName = GeneratedColumn<String>(
+    'variant_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _quantityMeta = const VerificationMeta(
+    'quantity',
+  );
+  @override
+  late final GeneratedColumn<double> quantity = GeneratedColumn<double>(
+    'quantity',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0.0),
+  );
+  static const VerificationMeta _unitPriceMeta = const VerificationMeta(
+    'unitPrice',
+  );
+  @override
+  late final GeneratedColumn<double> unitPrice = GeneratedColumn<double>(
+    'unit_price',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0.0),
+  );
+  static const VerificationMeta _amountMeta = const VerificationMeta('amount');
+  @override
+  late final GeneratedColumn<double> amount = GeneratedColumn<double>(
+    'amount',
+    aliasedName,
+    false,
+    type: DriftSqlType.double,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    kind,
+    isUndo,
+    userId,
+    actorId,
+    actorName,
+    approvedById,
+    approvedByName,
+    sessionId,
+    zId,
+    orderId,
+    orderCode,
+    productId,
+    productName,
+    variantName,
+    quantity,
+    unitPrice,
+    amount,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cart_voids';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CartVoid> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('is_undo')) {
+      context.handle(
+        _isUndoMeta,
+        isUndo.isAcceptableOrUnknown(data['is_undo']!, _isUndoMeta),
+      );
+    }
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    }
+    if (data.containsKey('actor_id')) {
+      context.handle(
+        _actorIdMeta,
+        actorId.isAcceptableOrUnknown(data['actor_id']!, _actorIdMeta),
+      );
+    }
+    if (data.containsKey('actor_name')) {
+      context.handle(
+        _actorNameMeta,
+        actorName.isAcceptableOrUnknown(data['actor_name']!, _actorNameMeta),
+      );
+    }
+    if (data.containsKey('approved_by_id')) {
+      context.handle(
+        _approvedByIdMeta,
+        approvedById.isAcceptableOrUnknown(
+          data['approved_by_id']!,
+          _approvedByIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('approved_by_name')) {
+      context.handle(
+        _approvedByNameMeta,
+        approvedByName.isAcceptableOrUnknown(
+          data['approved_by_name']!,
+          _approvedByNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    }
+    if (data.containsKey('z_id')) {
+      context.handle(
+        _zIdMeta,
+        zId.isAcceptableOrUnknown(data['z_id']!, _zIdMeta),
+      );
+    }
+    if (data.containsKey('order_id')) {
+      context.handle(
+        _orderIdMeta,
+        orderId.isAcceptableOrUnknown(data['order_id']!, _orderIdMeta),
+      );
+    }
+    if (data.containsKey('order_code')) {
+      context.handle(
+        _orderCodeMeta,
+        orderCode.isAcceptableOrUnknown(data['order_code']!, _orderCodeMeta),
+      );
+    }
+    if (data.containsKey('product_id')) {
+      context.handle(
+        _productIdMeta,
+        productId.isAcceptableOrUnknown(data['product_id']!, _productIdMeta),
+      );
+    }
+    if (data.containsKey('product_name')) {
+      context.handle(
+        _productNameMeta,
+        productName.isAcceptableOrUnknown(
+          data['product_name']!,
+          _productNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('variant_name')) {
+      context.handle(
+        _variantNameMeta,
+        variantName.isAcceptableOrUnknown(
+          data['variant_name']!,
+          _variantNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('quantity')) {
+      context.handle(
+        _quantityMeta,
+        quantity.isAcceptableOrUnknown(data['quantity']!, _quantityMeta),
+      );
+    }
+    if (data.containsKey('unit_price')) {
+      context.handle(
+        _unitPriceMeta,
+        unitPrice.isAcceptableOrUnknown(data['unit_price']!, _unitPriceMeta),
+      );
+    }
+    if (data.containsKey('amount')) {
+      context.handle(
+        _amountMeta,
+        amount.isAcceptableOrUnknown(data['amount']!, _amountMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_amountMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CartVoid map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CartVoid(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      isUndo: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_undo'],
+      )!,
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}user_id'],
+      ),
+      actorId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}actor_id'],
+      ),
+      actorName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}actor_name'],
+      ),
+      approvedById: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}approved_by_id'],
+      ),
+      approvedByName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by_name'],
+      ),
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}session_id'],
+      ),
+      zId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}z_id'],
+      ),
+      orderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}order_id'],
+      ),
+      orderCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}order_code'],
+      ),
+      productId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}product_id'],
+      ),
+      productName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}product_name'],
+      ),
+      variantName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}variant_name'],
+      ),
+      quantity: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}quantity'],
+      )!,
+      unitPrice: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}unit_price'],
+      )!,
+      amount: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}amount'],
+      )!,
+    );
+  }
+
+  @override
+  $CartVoidsTable createAlias(String alias) {
+    return $CartVoidsTable(attachedDatabase, alias);
+  }
+}
+
+class CartVoid extends DataClass implements Insertable<CartVoid> {
+  final int id;
+  final DateTime createdAt;
+
+  /// `CartChangeKind.code`.
+  final String kind;
+
+  /// Taken back inside the free-undo window.
+  final bool isUndo;
+
+  /// The signed-in account, and the person actually working (the one who
+  /// identified at the till in "identify to work" mode, else the account).
+  final int? userId;
+  final int? actorId;
+  final String? actorName;
+
+  /// Who approved it with their PIN / badge / password, when the person
+  /// working could not do it alone.
+  final int? approvedById;
+  final String? approvedByName;
+
+  /// Scope for the X/Z, like every other section.
+  final int? sessionId;
+  final int? zId;
+
+  /// The saved order the cart was, if it was one.
+  final int? orderId;
+  final String? orderCode;
+  final int? productId;
+  final String? productName;
+  final String? variantName;
+  final double quantity;
+  final double unitPrice;
+
+  /// What came off the total. Positive.
+  final double amount;
+  const CartVoid({
+    required this.id,
+    required this.createdAt,
+    required this.kind,
+    required this.isUndo,
+    this.userId,
+    this.actorId,
+    this.actorName,
+    this.approvedById,
+    this.approvedByName,
+    this.sessionId,
+    this.zId,
+    this.orderId,
+    this.orderCode,
+    this.productId,
+    this.productName,
+    this.variantName,
+    required this.quantity,
+    required this.unitPrice,
+    required this.amount,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['kind'] = Variable<String>(kind);
+    map['is_undo'] = Variable<bool>(isUndo);
+    if (!nullToAbsent || userId != null) {
+      map['user_id'] = Variable<int>(userId);
+    }
+    if (!nullToAbsent || actorId != null) {
+      map['actor_id'] = Variable<int>(actorId);
+    }
+    if (!nullToAbsent || actorName != null) {
+      map['actor_name'] = Variable<String>(actorName);
+    }
+    if (!nullToAbsent || approvedById != null) {
+      map['approved_by_id'] = Variable<int>(approvedById);
+    }
+    if (!nullToAbsent || approvedByName != null) {
+      map['approved_by_name'] = Variable<String>(approvedByName);
+    }
+    if (!nullToAbsent || sessionId != null) {
+      map['session_id'] = Variable<int>(sessionId);
+    }
+    if (!nullToAbsent || zId != null) {
+      map['z_id'] = Variable<int>(zId);
+    }
+    if (!nullToAbsent || orderId != null) {
+      map['order_id'] = Variable<int>(orderId);
+    }
+    if (!nullToAbsent || orderCode != null) {
+      map['order_code'] = Variable<String>(orderCode);
+    }
+    if (!nullToAbsent || productId != null) {
+      map['product_id'] = Variable<int>(productId);
+    }
+    if (!nullToAbsent || productName != null) {
+      map['product_name'] = Variable<String>(productName);
+    }
+    if (!nullToAbsent || variantName != null) {
+      map['variant_name'] = Variable<String>(variantName);
+    }
+    map['quantity'] = Variable<double>(quantity);
+    map['unit_price'] = Variable<double>(unitPrice);
+    map['amount'] = Variable<double>(amount);
+    return map;
+  }
+
+  CartVoidsCompanion toCompanion(bool nullToAbsent) {
+    return CartVoidsCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      kind: Value(kind),
+      isUndo: Value(isUndo),
+      userId: userId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userId),
+      actorId: actorId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(actorId),
+      actorName: actorName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(actorName),
+      approvedById: approvedById == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedById),
+      approvedByName: approvedByName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedByName),
+      sessionId: sessionId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sessionId),
+      zId: zId == null && nullToAbsent ? const Value.absent() : Value(zId),
+      orderId: orderId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(orderId),
+      orderCode: orderCode == null && nullToAbsent
+          ? const Value.absent()
+          : Value(orderCode),
+      productId: productId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(productId),
+      productName: productName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(productName),
+      variantName: variantName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(variantName),
+      quantity: Value(quantity),
+      unitPrice: Value(unitPrice),
+      amount: Value(amount),
+    );
+  }
+
+  factory CartVoid.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CartVoid(
+      id: serializer.fromJson<int>(json['id']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      kind: serializer.fromJson<String>(json['kind']),
+      isUndo: serializer.fromJson<bool>(json['isUndo']),
+      userId: serializer.fromJson<int?>(json['userId']),
+      actorId: serializer.fromJson<int?>(json['actorId']),
+      actorName: serializer.fromJson<String?>(json['actorName']),
+      approvedById: serializer.fromJson<int?>(json['approvedById']),
+      approvedByName: serializer.fromJson<String?>(json['approvedByName']),
+      sessionId: serializer.fromJson<int?>(json['sessionId']),
+      zId: serializer.fromJson<int?>(json['zId']),
+      orderId: serializer.fromJson<int?>(json['orderId']),
+      orderCode: serializer.fromJson<String?>(json['orderCode']),
+      productId: serializer.fromJson<int?>(json['productId']),
+      productName: serializer.fromJson<String?>(json['productName']),
+      variantName: serializer.fromJson<String?>(json['variantName']),
+      quantity: serializer.fromJson<double>(json['quantity']),
+      unitPrice: serializer.fromJson<double>(json['unitPrice']),
+      amount: serializer.fromJson<double>(json['amount']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'kind': serializer.toJson<String>(kind),
+      'isUndo': serializer.toJson<bool>(isUndo),
+      'userId': serializer.toJson<int?>(userId),
+      'actorId': serializer.toJson<int?>(actorId),
+      'actorName': serializer.toJson<String?>(actorName),
+      'approvedById': serializer.toJson<int?>(approvedById),
+      'approvedByName': serializer.toJson<String?>(approvedByName),
+      'sessionId': serializer.toJson<int?>(sessionId),
+      'zId': serializer.toJson<int?>(zId),
+      'orderId': serializer.toJson<int?>(orderId),
+      'orderCode': serializer.toJson<String?>(orderCode),
+      'productId': serializer.toJson<int?>(productId),
+      'productName': serializer.toJson<String?>(productName),
+      'variantName': serializer.toJson<String?>(variantName),
+      'quantity': serializer.toJson<double>(quantity),
+      'unitPrice': serializer.toJson<double>(unitPrice),
+      'amount': serializer.toJson<double>(amount),
+    };
+  }
+
+  CartVoid copyWith({
+    int? id,
+    DateTime? createdAt,
+    String? kind,
+    bool? isUndo,
+    Value<int?> userId = const Value.absent(),
+    Value<int?> actorId = const Value.absent(),
+    Value<String?> actorName = const Value.absent(),
+    Value<int?> approvedById = const Value.absent(),
+    Value<String?> approvedByName = const Value.absent(),
+    Value<int?> sessionId = const Value.absent(),
+    Value<int?> zId = const Value.absent(),
+    Value<int?> orderId = const Value.absent(),
+    Value<String?> orderCode = const Value.absent(),
+    Value<int?> productId = const Value.absent(),
+    Value<String?> productName = const Value.absent(),
+    Value<String?> variantName = const Value.absent(),
+    double? quantity,
+    double? unitPrice,
+    double? amount,
+  }) => CartVoid(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    kind: kind ?? this.kind,
+    isUndo: isUndo ?? this.isUndo,
+    userId: userId.present ? userId.value : this.userId,
+    actorId: actorId.present ? actorId.value : this.actorId,
+    actorName: actorName.present ? actorName.value : this.actorName,
+    approvedById: approvedById.present ? approvedById.value : this.approvedById,
+    approvedByName: approvedByName.present
+        ? approvedByName.value
+        : this.approvedByName,
+    sessionId: sessionId.present ? sessionId.value : this.sessionId,
+    zId: zId.present ? zId.value : this.zId,
+    orderId: orderId.present ? orderId.value : this.orderId,
+    orderCode: orderCode.present ? orderCode.value : this.orderCode,
+    productId: productId.present ? productId.value : this.productId,
+    productName: productName.present ? productName.value : this.productName,
+    variantName: variantName.present ? variantName.value : this.variantName,
+    quantity: quantity ?? this.quantity,
+    unitPrice: unitPrice ?? this.unitPrice,
+    amount: amount ?? this.amount,
+  );
+  CartVoid copyWithCompanion(CartVoidsCompanion data) {
+    return CartVoid(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      isUndo: data.isUndo.present ? data.isUndo.value : this.isUndo,
+      userId: data.userId.present ? data.userId.value : this.userId,
+      actorId: data.actorId.present ? data.actorId.value : this.actorId,
+      actorName: data.actorName.present ? data.actorName.value : this.actorName,
+      approvedById: data.approvedById.present
+          ? data.approvedById.value
+          : this.approvedById,
+      approvedByName: data.approvedByName.present
+          ? data.approvedByName.value
+          : this.approvedByName,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      zId: data.zId.present ? data.zId.value : this.zId,
+      orderId: data.orderId.present ? data.orderId.value : this.orderId,
+      orderCode: data.orderCode.present ? data.orderCode.value : this.orderCode,
+      productId: data.productId.present ? data.productId.value : this.productId,
+      productName: data.productName.present
+          ? data.productName.value
+          : this.productName,
+      variantName: data.variantName.present
+          ? data.variantName.value
+          : this.variantName,
+      quantity: data.quantity.present ? data.quantity.value : this.quantity,
+      unitPrice: data.unitPrice.present ? data.unitPrice.value : this.unitPrice,
+      amount: data.amount.present ? data.amount.value : this.amount,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CartVoid(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('kind: $kind, ')
+          ..write('isUndo: $isUndo, ')
+          ..write('userId: $userId, ')
+          ..write('actorId: $actorId, ')
+          ..write('actorName: $actorName, ')
+          ..write('approvedById: $approvedById, ')
+          ..write('approvedByName: $approvedByName, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('zId: $zId, ')
+          ..write('orderId: $orderId, ')
+          ..write('orderCode: $orderCode, ')
+          ..write('productId: $productId, ')
+          ..write('productName: $productName, ')
+          ..write('variantName: $variantName, ')
+          ..write('quantity: $quantity, ')
+          ..write('unitPrice: $unitPrice, ')
+          ..write('amount: $amount')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    kind,
+    isUndo,
+    userId,
+    actorId,
+    actorName,
+    approvedById,
+    approvedByName,
+    sessionId,
+    zId,
+    orderId,
+    orderCode,
+    productId,
+    productName,
+    variantName,
+    quantity,
+    unitPrice,
+    amount,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CartVoid &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.kind == this.kind &&
+          other.isUndo == this.isUndo &&
+          other.userId == this.userId &&
+          other.actorId == this.actorId &&
+          other.actorName == this.actorName &&
+          other.approvedById == this.approvedById &&
+          other.approvedByName == this.approvedByName &&
+          other.sessionId == this.sessionId &&
+          other.zId == this.zId &&
+          other.orderId == this.orderId &&
+          other.orderCode == this.orderCode &&
+          other.productId == this.productId &&
+          other.productName == this.productName &&
+          other.variantName == this.variantName &&
+          other.quantity == this.quantity &&
+          other.unitPrice == this.unitPrice &&
+          other.amount == this.amount);
+}
+
+class CartVoidsCompanion extends UpdateCompanion<CartVoid> {
+  final Value<int> id;
+  final Value<DateTime> createdAt;
+  final Value<String> kind;
+  final Value<bool> isUndo;
+  final Value<int?> userId;
+  final Value<int?> actorId;
+  final Value<String?> actorName;
+  final Value<int?> approvedById;
+  final Value<String?> approvedByName;
+  final Value<int?> sessionId;
+  final Value<int?> zId;
+  final Value<int?> orderId;
+  final Value<String?> orderCode;
+  final Value<int?> productId;
+  final Value<String?> productName;
+  final Value<String?> variantName;
+  final Value<double> quantity;
+  final Value<double> unitPrice;
+  final Value<double> amount;
+  const CartVoidsCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.isUndo = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.actorId = const Value.absent(),
+    this.actorName = const Value.absent(),
+    this.approvedById = const Value.absent(),
+    this.approvedByName = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.zId = const Value.absent(),
+    this.orderId = const Value.absent(),
+    this.orderCode = const Value.absent(),
+    this.productId = const Value.absent(),
+    this.productName = const Value.absent(),
+    this.variantName = const Value.absent(),
+    this.quantity = const Value.absent(),
+    this.unitPrice = const Value.absent(),
+    this.amount = const Value.absent(),
+  });
+  CartVoidsCompanion.insert({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    required String kind,
+    this.isUndo = const Value.absent(),
+    this.userId = const Value.absent(),
+    this.actorId = const Value.absent(),
+    this.actorName = const Value.absent(),
+    this.approvedById = const Value.absent(),
+    this.approvedByName = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.zId = const Value.absent(),
+    this.orderId = const Value.absent(),
+    this.orderCode = const Value.absent(),
+    this.productId = const Value.absent(),
+    this.productName = const Value.absent(),
+    this.variantName = const Value.absent(),
+    this.quantity = const Value.absent(),
+    this.unitPrice = const Value.absent(),
+    required double amount,
+  }) : kind = Value(kind),
+       amount = Value(amount);
+  static Insertable<CartVoid> custom({
+    Expression<int>? id,
+    Expression<DateTime>? createdAt,
+    Expression<String>? kind,
+    Expression<bool>? isUndo,
+    Expression<int>? userId,
+    Expression<int>? actorId,
+    Expression<String>? actorName,
+    Expression<int>? approvedById,
+    Expression<String>? approvedByName,
+    Expression<int>? sessionId,
+    Expression<int>? zId,
+    Expression<int>? orderId,
+    Expression<String>? orderCode,
+    Expression<int>? productId,
+    Expression<String>? productName,
+    Expression<String>? variantName,
+    Expression<double>? quantity,
+    Expression<double>? unitPrice,
+    Expression<double>? amount,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (kind != null) 'kind': kind,
+      if (isUndo != null) 'is_undo': isUndo,
+      if (userId != null) 'user_id': userId,
+      if (actorId != null) 'actor_id': actorId,
+      if (actorName != null) 'actor_name': actorName,
+      if (approvedById != null) 'approved_by_id': approvedById,
+      if (approvedByName != null) 'approved_by_name': approvedByName,
+      if (sessionId != null) 'session_id': sessionId,
+      if (zId != null) 'z_id': zId,
+      if (orderId != null) 'order_id': orderId,
+      if (orderCode != null) 'order_code': orderCode,
+      if (productId != null) 'product_id': productId,
+      if (productName != null) 'product_name': productName,
+      if (variantName != null) 'variant_name': variantName,
+      if (quantity != null) 'quantity': quantity,
+      if (unitPrice != null) 'unit_price': unitPrice,
+      if (amount != null) 'amount': amount,
+    });
+  }
+
+  CartVoidsCompanion copyWith({
+    Value<int>? id,
+    Value<DateTime>? createdAt,
+    Value<String>? kind,
+    Value<bool>? isUndo,
+    Value<int?>? userId,
+    Value<int?>? actorId,
+    Value<String?>? actorName,
+    Value<int?>? approvedById,
+    Value<String?>? approvedByName,
+    Value<int?>? sessionId,
+    Value<int?>? zId,
+    Value<int?>? orderId,
+    Value<String?>? orderCode,
+    Value<int?>? productId,
+    Value<String?>? productName,
+    Value<String?>? variantName,
+    Value<double>? quantity,
+    Value<double>? unitPrice,
+    Value<double>? amount,
+  }) {
+    return CartVoidsCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      kind: kind ?? this.kind,
+      isUndo: isUndo ?? this.isUndo,
+      userId: userId ?? this.userId,
+      actorId: actorId ?? this.actorId,
+      actorName: actorName ?? this.actorName,
+      approvedById: approvedById ?? this.approvedById,
+      approvedByName: approvedByName ?? this.approvedByName,
+      sessionId: sessionId ?? this.sessionId,
+      zId: zId ?? this.zId,
+      orderId: orderId ?? this.orderId,
+      orderCode: orderCode ?? this.orderCode,
+      productId: productId ?? this.productId,
+      productName: productName ?? this.productName,
+      variantName: variantName ?? this.variantName,
+      quantity: quantity ?? this.quantity,
+      unitPrice: unitPrice ?? this.unitPrice,
+      amount: amount ?? this.amount,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (isUndo.present) {
+      map['is_undo'] = Variable<bool>(isUndo.value);
+    }
+    if (userId.present) {
+      map['user_id'] = Variable<int>(userId.value);
+    }
+    if (actorId.present) {
+      map['actor_id'] = Variable<int>(actorId.value);
+    }
+    if (actorName.present) {
+      map['actor_name'] = Variable<String>(actorName.value);
+    }
+    if (approvedById.present) {
+      map['approved_by_id'] = Variable<int>(approvedById.value);
+    }
+    if (approvedByName.present) {
+      map['approved_by_name'] = Variable<String>(approvedByName.value);
+    }
+    if (sessionId.present) {
+      map['session_id'] = Variable<int>(sessionId.value);
+    }
+    if (zId.present) {
+      map['z_id'] = Variable<int>(zId.value);
+    }
+    if (orderId.present) {
+      map['order_id'] = Variable<int>(orderId.value);
+    }
+    if (orderCode.present) {
+      map['order_code'] = Variable<String>(orderCode.value);
+    }
+    if (productId.present) {
+      map['product_id'] = Variable<int>(productId.value);
+    }
+    if (productName.present) {
+      map['product_name'] = Variable<String>(productName.value);
+    }
+    if (variantName.present) {
+      map['variant_name'] = Variable<String>(variantName.value);
+    }
+    if (quantity.present) {
+      map['quantity'] = Variable<double>(quantity.value);
+    }
+    if (unitPrice.present) {
+      map['unit_price'] = Variable<double>(unitPrice.value);
+    }
+    if (amount.present) {
+      map['amount'] = Variable<double>(amount.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CartVoidsCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('kind: $kind, ')
+          ..write('isUndo: $isUndo, ')
+          ..write('userId: $userId, ')
+          ..write('actorId: $actorId, ')
+          ..write('actorName: $actorName, ')
+          ..write('approvedById: $approvedById, ')
+          ..write('approvedByName: $approvedByName, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('zId: $zId, ')
+          ..write('orderId: $orderId, ')
+          ..write('orderCode: $orderCode, ')
+          ..write('productId: $productId, ')
+          ..write('productName: $productName, ')
+          ..write('variantName: $variantName, ')
+          ..write('quantity: $quantity, ')
+          ..write('unitPrice: $unitPrice, ')
+          ..write('amount: $amount')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $UserCartsTable extends UserCarts
+    with TableInfo<$UserCartsTable, UserCart> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $UserCartsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _userIdMeta = const VerificationMeta('userId');
+  @override
+  late final GeneratedColumn<int> userId = GeneratedColumn<int>(
+    'user_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _cartMeta = const VerificationMeta('cart');
+  @override
+  late final GeneratedColumn<String> cart = GeneratedColumn<String>(
+    'cart',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _heldMeta = const VerificationMeta('held');
+  @override
+  late final GeneratedColumn<String> held = GeneratedColumn<String>(
+    'held',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    clientDefault: () => DateTime.now(),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [userId, cart, held, updatedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'user_carts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<UserCart> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('user_id')) {
+      context.handle(
+        _userIdMeta,
+        userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
+      );
+    }
+    if (data.containsKey('cart')) {
+      context.handle(
+        _cartMeta,
+        cart.isAcceptableOrUnknown(data['cart']!, _cartMeta),
+      );
+    }
+    if (data.containsKey('held')) {
+      context.handle(
+        _heldMeta,
+        held.isAcceptableOrUnknown(data['held']!, _heldMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {userId};
+  @override
+  UserCart map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return UserCart(
+      userId: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}user_id'],
+      )!,
+      cart: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cart'],
+      ),
+      held: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}held'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $UserCartsTable createAlias(String alias) {
+    return $UserCartsTable(attachedDatabase, alias);
+  }
+}
+
+class UserCart extends DataClass implements Insertable<UserCart> {
+  final int userId;
+  final String? cart;
+  final String? held;
+  final DateTime updatedAt;
+  const UserCart({
+    required this.userId,
+    this.cart,
+    this.held,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['user_id'] = Variable<int>(userId);
+    if (!nullToAbsent || cart != null) {
+      map['cart'] = Variable<String>(cart);
+    }
+    if (!nullToAbsent || held != null) {
+      map['held'] = Variable<String>(held);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  UserCartsCompanion toCompanion(bool nullToAbsent) {
+    return UserCartsCompanion(
+      userId: Value(userId),
+      cart: cart == null && nullToAbsent ? const Value.absent() : Value(cart),
+      held: held == null && nullToAbsent ? const Value.absent() : Value(held),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory UserCart.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return UserCart(
+      userId: serializer.fromJson<int>(json['userId']),
+      cart: serializer.fromJson<String?>(json['cart']),
+      held: serializer.fromJson<String?>(json['held']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'userId': serializer.toJson<int>(userId),
+      'cart': serializer.toJson<String?>(cart),
+      'held': serializer.toJson<String?>(held),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  UserCart copyWith({
+    int? userId,
+    Value<String?> cart = const Value.absent(),
+    Value<String?> held = const Value.absent(),
+    DateTime? updatedAt,
+  }) => UserCart(
+    userId: userId ?? this.userId,
+    cart: cart.present ? cart.value : this.cart,
+    held: held.present ? held.value : this.held,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  UserCart copyWithCompanion(UserCartsCompanion data) {
+    return UserCart(
+      userId: data.userId.present ? data.userId.value : this.userId,
+      cart: data.cart.present ? data.cart.value : this.cart,
+      held: data.held.present ? data.held.value : this.held,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UserCart(')
+          ..write('userId: $userId, ')
+          ..write('cart: $cart, ')
+          ..write('held: $held, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(userId, cart, held, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is UserCart &&
+          other.userId == this.userId &&
+          other.cart == this.cart &&
+          other.held == this.held &&
+          other.updatedAt == this.updatedAt);
+}
+
+class UserCartsCompanion extends UpdateCompanion<UserCart> {
+  final Value<int> userId;
+  final Value<String?> cart;
+  final Value<String?> held;
+  final Value<DateTime> updatedAt;
+  const UserCartsCompanion({
+    this.userId = const Value.absent(),
+    this.cart = const Value.absent(),
+    this.held = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  UserCartsCompanion.insert({
+    this.userId = const Value.absent(),
+    this.cart = const Value.absent(),
+    this.held = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+  });
+  static Insertable<UserCart> custom({
+    Expression<int>? userId,
+    Expression<String>? cart,
+    Expression<String>? held,
+    Expression<DateTime>? updatedAt,
+  }) {
+    return RawValuesInsertable({
+      if (userId != null) 'user_id': userId,
+      if (cart != null) 'cart': cart,
+      if (held != null) 'held': held,
+      if (updatedAt != null) 'updated_at': updatedAt,
+    });
+  }
+
+  UserCartsCompanion copyWith({
+    Value<int>? userId,
+    Value<String?>? cart,
+    Value<String?>? held,
+    Value<DateTime>? updatedAt,
+  }) {
+    return UserCartsCompanion(
+      userId: userId ?? this.userId,
+      cart: cart ?? this.cart,
+      held: held ?? this.held,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (userId.present) {
+      map['user_id'] = Variable<int>(userId.value);
+    }
+    if (cart.present) {
+      map['cart'] = Variable<String>(cart.value);
+    }
+    if (held.present) {
+      map['held'] = Variable<String>(held.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('UserCartsCompanion(')
+          ..write('userId: $userId, ')
+          ..write('cart: $cart, ')
+          ..write('held: $held, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -35639,6 +37050,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SalesChannelsTable salesChannels = $SalesChannelsTable(this);
   late final $SalesChannelPricesTable salesChannelPrices =
       $SalesChannelPricesTable(this);
+  late final $CartVoidsTable cartVoids = $CartVoidsTable(this);
+  late final $UserCartsTable userCarts = $UserCartsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -35697,6 +37110,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     expenseCategories,
     salesChannels,
     salesChannelPrices,
+    cartVoids,
+    userCarts,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -42744,6 +44159,7 @@ typedef $$OrderProductsTableCreateCompanionBuilder =
       Value<String> state,
       Value<int?> courseNo,
       Value<bool> toFollow,
+      Value<int> followRound,
       Value<DateTime?> followReleasedAt,
       Value<DateTime?> kdsPrintedAt,
       Value<double> kdsPrintedQuantity,
@@ -42780,6 +44196,7 @@ typedef $$OrderProductsTableUpdateCompanionBuilder =
       Value<String> state,
       Value<int?> courseNo,
       Value<bool> toFollow,
+      Value<int> followRound,
       Value<DateTime?> followReleasedAt,
       Value<DateTime?> kdsPrintedAt,
       Value<double> kdsPrintedQuantity,
@@ -42897,6 +44314,11 @@ class $$OrderProductsTableFilterComposer
 
   ColumnFilters<bool> get toFollow => $composableBuilder(
     column: $table.toFollow,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get followRound => $composableBuilder(
+    column: $table.followRound,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -43075,6 +44497,11 @@ class $$OrderProductsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get followRound => $composableBuilder(
+    column: $table.followRound,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get followReleasedAt => $composableBuilder(
     column: $table.followReleasedAt,
     builder: (column) => ColumnOrderings(column),
@@ -43222,6 +44649,11 @@ class $$OrderProductsTableAnnotationComposer
   GeneratedColumn<bool> get toFollow =>
       $composableBuilder(column: $table.toFollow, builder: (column) => column);
 
+  GeneratedColumn<int> get followRound => $composableBuilder(
+    column: $table.followRound,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get followReleasedAt => $composableBuilder(
     column: $table.followReleasedAt,
     builder: (column) => column,
@@ -43331,6 +44763,7 @@ class $$OrderProductsTableTableManager
                 Value<String> state = const Value.absent(),
                 Value<int?> courseNo = const Value.absent(),
                 Value<bool> toFollow = const Value.absent(),
+                Value<int> followRound = const Value.absent(),
                 Value<DateTime?> followReleasedAt = const Value.absent(),
                 Value<DateTime?> kdsPrintedAt = const Value.absent(),
                 Value<double> kdsPrintedQuantity = const Value.absent(),
@@ -43365,6 +44798,7 @@ class $$OrderProductsTableTableManager
                 state: state,
                 courseNo: courseNo,
                 toFollow: toFollow,
+                followRound: followRound,
                 followReleasedAt: followReleasedAt,
                 kdsPrintedAt: kdsPrintedAt,
                 kdsPrintedQuantity: kdsPrintedQuantity,
@@ -43401,6 +44835,7 @@ class $$OrderProductsTableTableManager
                 Value<String> state = const Value.absent(),
                 Value<int?> courseNo = const Value.absent(),
                 Value<bool> toFollow = const Value.absent(),
+                Value<int> followRound = const Value.absent(),
                 Value<DateTime?> followReleasedAt = const Value.absent(),
                 Value<DateTime?> kdsPrintedAt = const Value.absent(),
                 Value<double> kdsPrintedQuantity = const Value.absent(),
@@ -43435,6 +44870,7 @@ class $$OrderProductsTableTableManager
                 state: state,
                 courseNo: courseNo,
                 toFollow: toFollow,
+                followRound: followRound,
                 followReleasedAt: followReleasedAt,
                 kdsPrintedAt: kdsPrintedAt,
                 kdsPrintedQuantity: kdsPrintedQuantity,
@@ -53375,6 +54811,637 @@ typedef $$SalesChannelPricesTableProcessedTableManager =
       SalesChannelPriceRow,
       PrefetchHooks Function()
     >;
+typedef $$CartVoidsTableCreateCompanionBuilder =
+    CartVoidsCompanion Function({
+      Value<int> id,
+      Value<DateTime> createdAt,
+      required String kind,
+      Value<bool> isUndo,
+      Value<int?> userId,
+      Value<int?> actorId,
+      Value<String?> actorName,
+      Value<int?> approvedById,
+      Value<String?> approvedByName,
+      Value<int?> sessionId,
+      Value<int?> zId,
+      Value<int?> orderId,
+      Value<String?> orderCode,
+      Value<int?> productId,
+      Value<String?> productName,
+      Value<String?> variantName,
+      Value<double> quantity,
+      Value<double> unitPrice,
+      required double amount,
+    });
+typedef $$CartVoidsTableUpdateCompanionBuilder =
+    CartVoidsCompanion Function({
+      Value<int> id,
+      Value<DateTime> createdAt,
+      Value<String> kind,
+      Value<bool> isUndo,
+      Value<int?> userId,
+      Value<int?> actorId,
+      Value<String?> actorName,
+      Value<int?> approvedById,
+      Value<String?> approvedByName,
+      Value<int?> sessionId,
+      Value<int?> zId,
+      Value<int?> orderId,
+      Value<String?> orderCode,
+      Value<int?> productId,
+      Value<String?> productName,
+      Value<String?> variantName,
+      Value<double> quantity,
+      Value<double> unitPrice,
+      Value<double> amount,
+    });
+
+class $$CartVoidsTableFilterComposer
+    extends Composer<_$AppDatabase, $CartVoidsTable> {
+  $$CartVoidsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isUndo => $composableBuilder(
+    column: $table.isUndo,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get actorId => $composableBuilder(
+    column: $table.actorId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get approvedById => $composableBuilder(
+    column: $table.approvedById,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sessionId => $composableBuilder(
+    column: $table.sessionId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get zId => $composableBuilder(
+    column: $table.zId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get orderId => $composableBuilder(
+    column: $table.orderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get orderCode => $composableBuilder(
+    column: $table.orderCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get productId => $composableBuilder(
+    column: $table.productId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get productName => $composableBuilder(
+    column: $table.productName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get variantName => $composableBuilder(
+    column: $table.variantName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get quantity => $composableBuilder(
+    column: $table.quantity,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get unitPrice => $composableBuilder(
+    column: $table.unitPrice,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CartVoidsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CartVoidsTable> {
+  $$CartVoidsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isUndo => $composableBuilder(
+    column: $table.isUndo,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get actorId => $composableBuilder(
+    column: $table.actorId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get actorName => $composableBuilder(
+    column: $table.actorName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get approvedById => $composableBuilder(
+    column: $table.approvedById,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sessionId => $composableBuilder(
+    column: $table.sessionId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get zId => $composableBuilder(
+    column: $table.zId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get orderId => $composableBuilder(
+    column: $table.orderId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get orderCode => $composableBuilder(
+    column: $table.orderCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get productId => $composableBuilder(
+    column: $table.productId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get productName => $composableBuilder(
+    column: $table.productName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get variantName => $composableBuilder(
+    column: $table.variantName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get quantity => $composableBuilder(
+    column: $table.quantity,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get unitPrice => $composableBuilder(
+    column: $table.unitPrice,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get amount => $composableBuilder(
+    column: $table.amount,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CartVoidsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CartVoidsTable> {
+  $$CartVoidsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<bool> get isUndo =>
+      $composableBuilder(column: $table.isUndo, builder: (column) => column);
+
+  GeneratedColumn<int> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<int> get actorId =>
+      $composableBuilder(column: $table.actorId, builder: (column) => column);
+
+  GeneratedColumn<String> get actorName =>
+      $composableBuilder(column: $table.actorName, builder: (column) => column);
+
+  GeneratedColumn<int> get approvedById => $composableBuilder(
+    column: $table.approvedById,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvedByName => $composableBuilder(
+    column: $table.approvedByName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get sessionId =>
+      $composableBuilder(column: $table.sessionId, builder: (column) => column);
+
+  GeneratedColumn<int> get zId =>
+      $composableBuilder(column: $table.zId, builder: (column) => column);
+
+  GeneratedColumn<int> get orderId =>
+      $composableBuilder(column: $table.orderId, builder: (column) => column);
+
+  GeneratedColumn<String> get orderCode =>
+      $composableBuilder(column: $table.orderCode, builder: (column) => column);
+
+  GeneratedColumn<int> get productId =>
+      $composableBuilder(column: $table.productId, builder: (column) => column);
+
+  GeneratedColumn<String> get productName => $composableBuilder(
+    column: $table.productName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get variantName => $composableBuilder(
+    column: $table.variantName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<double> get quantity =>
+      $composableBuilder(column: $table.quantity, builder: (column) => column);
+
+  GeneratedColumn<double> get unitPrice =>
+      $composableBuilder(column: $table.unitPrice, builder: (column) => column);
+
+  GeneratedColumn<double> get amount =>
+      $composableBuilder(column: $table.amount, builder: (column) => column);
+}
+
+class $$CartVoidsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CartVoidsTable,
+          CartVoid,
+          $$CartVoidsTableFilterComposer,
+          $$CartVoidsTableOrderingComposer,
+          $$CartVoidsTableAnnotationComposer,
+          $$CartVoidsTableCreateCompanionBuilder,
+          $$CartVoidsTableUpdateCompanionBuilder,
+          (CartVoid, BaseReferences<_$AppDatabase, $CartVoidsTable, CartVoid>),
+          CartVoid,
+          PrefetchHooks Function()
+        > {
+  $$CartVoidsTableTableManager(_$AppDatabase db, $CartVoidsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CartVoidsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CartVoidsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CartVoidsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<bool> isUndo = const Value.absent(),
+                Value<int?> userId = const Value.absent(),
+                Value<int?> actorId = const Value.absent(),
+                Value<String?> actorName = const Value.absent(),
+                Value<int?> approvedById = const Value.absent(),
+                Value<String?> approvedByName = const Value.absent(),
+                Value<int?> sessionId = const Value.absent(),
+                Value<int?> zId = const Value.absent(),
+                Value<int?> orderId = const Value.absent(),
+                Value<String?> orderCode = const Value.absent(),
+                Value<int?> productId = const Value.absent(),
+                Value<String?> productName = const Value.absent(),
+                Value<String?> variantName = const Value.absent(),
+                Value<double> quantity = const Value.absent(),
+                Value<double> unitPrice = const Value.absent(),
+                Value<double> amount = const Value.absent(),
+              }) => CartVoidsCompanion(
+                id: id,
+                createdAt: createdAt,
+                kind: kind,
+                isUndo: isUndo,
+                userId: userId,
+                actorId: actorId,
+                actorName: actorName,
+                approvedById: approvedById,
+                approvedByName: approvedByName,
+                sessionId: sessionId,
+                zId: zId,
+                orderId: orderId,
+                orderCode: orderCode,
+                productId: productId,
+                productName: productName,
+                variantName: variantName,
+                quantity: quantity,
+                unitPrice: unitPrice,
+                amount: amount,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                required String kind,
+                Value<bool> isUndo = const Value.absent(),
+                Value<int?> userId = const Value.absent(),
+                Value<int?> actorId = const Value.absent(),
+                Value<String?> actorName = const Value.absent(),
+                Value<int?> approvedById = const Value.absent(),
+                Value<String?> approvedByName = const Value.absent(),
+                Value<int?> sessionId = const Value.absent(),
+                Value<int?> zId = const Value.absent(),
+                Value<int?> orderId = const Value.absent(),
+                Value<String?> orderCode = const Value.absent(),
+                Value<int?> productId = const Value.absent(),
+                Value<String?> productName = const Value.absent(),
+                Value<String?> variantName = const Value.absent(),
+                Value<double> quantity = const Value.absent(),
+                Value<double> unitPrice = const Value.absent(),
+                required double amount,
+              }) => CartVoidsCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                kind: kind,
+                isUndo: isUndo,
+                userId: userId,
+                actorId: actorId,
+                actorName: actorName,
+                approvedById: approvedById,
+                approvedByName: approvedByName,
+                sessionId: sessionId,
+                zId: zId,
+                orderId: orderId,
+                orderCode: orderCode,
+                productId: productId,
+                productName: productName,
+                variantName: variantName,
+                quantity: quantity,
+                unitPrice: unitPrice,
+                amount: amount,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CartVoidsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CartVoidsTable,
+      CartVoid,
+      $$CartVoidsTableFilterComposer,
+      $$CartVoidsTableOrderingComposer,
+      $$CartVoidsTableAnnotationComposer,
+      $$CartVoidsTableCreateCompanionBuilder,
+      $$CartVoidsTableUpdateCompanionBuilder,
+      (CartVoid, BaseReferences<_$AppDatabase, $CartVoidsTable, CartVoid>),
+      CartVoid,
+      PrefetchHooks Function()
+    >;
+typedef $$UserCartsTableCreateCompanionBuilder =
+    UserCartsCompanion Function({
+      Value<int> userId,
+      Value<String?> cart,
+      Value<String?> held,
+      Value<DateTime> updatedAt,
+    });
+typedef $$UserCartsTableUpdateCompanionBuilder =
+    UserCartsCompanion Function({
+      Value<int> userId,
+      Value<String?> cart,
+      Value<String?> held,
+      Value<DateTime> updatedAt,
+    });
+
+class $$UserCartsTableFilterComposer
+    extends Composer<_$AppDatabase, $UserCartsTable> {
+  $$UserCartsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cart => $composableBuilder(
+    column: $table.cart,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$UserCartsTableOrderingComposer
+    extends Composer<_$AppDatabase, $UserCartsTable> {
+  $$UserCartsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get userId => $composableBuilder(
+    column: $table.userId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cart => $composableBuilder(
+    column: $table.cart,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get held => $composableBuilder(
+    column: $table.held,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$UserCartsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $UserCartsTable> {
+  $$UserCartsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get userId =>
+      $composableBuilder(column: $table.userId, builder: (column) => column);
+
+  GeneratedColumn<String> get cart =>
+      $composableBuilder(column: $table.cart, builder: (column) => column);
+
+  GeneratedColumn<String> get held =>
+      $composableBuilder(column: $table.held, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$UserCartsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $UserCartsTable,
+          UserCart,
+          $$UserCartsTableFilterComposer,
+          $$UserCartsTableOrderingComposer,
+          $$UserCartsTableAnnotationComposer,
+          $$UserCartsTableCreateCompanionBuilder,
+          $$UserCartsTableUpdateCompanionBuilder,
+          (UserCart, BaseReferences<_$AppDatabase, $UserCartsTable, UserCart>),
+          UserCart,
+          PrefetchHooks Function()
+        > {
+  $$UserCartsTableTableManager(_$AppDatabase db, $UserCartsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$UserCartsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$UserCartsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$UserCartsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<int> userId = const Value.absent(),
+                Value<String?> cart = const Value.absent(),
+                Value<String?> held = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => UserCartsCompanion(
+                userId: userId,
+                cart: cart,
+                held: held,
+                updatedAt: updatedAt,
+              ),
+          createCompanionCallback:
+              ({
+                Value<int> userId = const Value.absent(),
+                Value<String?> cart = const Value.absent(),
+                Value<String?> held = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+              }) => UserCartsCompanion.insert(
+                userId: userId,
+                cart: cart,
+                held: held,
+                updatedAt: updatedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$UserCartsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $UserCartsTable,
+      UserCart,
+      $$UserCartsTableFilterComposer,
+      $$UserCartsTableOrderingComposer,
+      $$UserCartsTableAnnotationComposer,
+      $$UserCartsTableCreateCompanionBuilder,
+      $$UserCartsTableUpdateCompanionBuilder,
+      (UserCart, BaseReferences<_$AppDatabase, $UserCartsTable, UserCart>),
+      UserCart,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -53492,4 +55559,8 @@ class $AppDatabaseManager {
       $$SalesChannelsTableTableManager(_db, _db.salesChannels);
   $$SalesChannelPricesTableTableManager get salesChannelPrices =>
       $$SalesChannelPricesTableTableManager(_db, _db.salesChannelPrices);
+  $$CartVoidsTableTableManager get cartVoids =>
+      $$CartVoidsTableTableManager(_db, _db.cartVoids);
+  $$UserCartsTableTableManager get userCarts =>
+      $$UserCartsTableTableManager(_db, _db.userCarts);
 }

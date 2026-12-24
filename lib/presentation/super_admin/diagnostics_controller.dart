@@ -60,12 +60,7 @@ class PrinterCheck {
     if (type == ConnectionType.NETWORK) {
       final n = network;
       if (n == null) return const [];
-      return [
-        if (!n.reachable) 'diag_printer_unreachable',
-        if (n.offline) 'diag_printer_offline',
-        if (n.paperOut) 'diag_paper_out',
-        if (!n.paperOut && n.paperLow) 'diag_paper_low',
-      ];
+      return networkPrinterProblems(n);
     }
     if (type == ConnectionType.USB && Platform.isWindows) {
       final s = spooler;

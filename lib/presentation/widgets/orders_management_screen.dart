@@ -1,6 +1,7 @@
 import 'dart:async';
 // filepath: /home/artecrea/StudioProjects/posecrea/lib/presentation/widgets/orders_management_screen.dart
 
+import 'cart_lock_ui.dart' show switchCartToOrder;
 import 'package:drift/drift.dart' show OrderingTerm, OrderingMode;
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
@@ -2119,12 +2120,11 @@ class _OrdersManagementScreenState
   }
 
   void _editOrder(Order order) async {
-    final currentOrderNotifier = ref.read(orderProvider.notifier);
     final orderRepo = ref.read(orderRepositoryProvider);
     final currentOrder = await orderRepo.getOrderById(order.id);
-    currentOrderNotifier.loadOrder(currentOrder!);
-
     if (!mounted) return;
+    // Unsaved work on the cart is parked, not dropped, with the lock on.
+    switchCartToOrder(context, ref, currentOrder!);
     Navigator.pop(context);
   }
 

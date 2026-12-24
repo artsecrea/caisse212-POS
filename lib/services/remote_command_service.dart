@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'remote_cart_service.dart';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:loggecrea/loggecrea.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -12,7 +14,10 @@ import '../providers/database_providers.dart';
 import '../providers/network_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/sse_provider.dart';
+import '../utils/app_localizations.dart';
+import '../utils/snackbar_helper.dart';
 import 'activity_log_service.dart';
+import 'cart_lock_remote.dart';
 import 'diagnostics_service.dart';
 import 'remote_access_reporter.dart';
 import 'remote_config_service.dart';
@@ -50,6 +55,12 @@ class RemoteCommandService {
     'test_print',
     'remote_access_open',
     'ping',
+    'get_cart_lock',
+    'set_cart_lock',
+    // The owner's remote cart panel. cart_watch carries no requestId and is
+    // routed before this service (sse_provider); cart_action answers here.
+    'cart_watch',
+    'cart_action',
   ];
   static final _readTypes = capabilities.toSet();
 
@@ -79,6 +90,12 @@ class RemoteCommandService {
   /// Runs a read-only type and replies.
   Future<void> answer(Map<String, dynamic> command, String requestId) async {
     final type = typeOf(command);
+    if (type == 'cart_action') {
+      // Its reply carries data on failure too (code + snapshot).
+      final reply = await _ref.read(remoteCartServiceProvider).act(command);
+      await _send(type, requestId, reply);
+      return;
+    }
     final sw = Stopwatch()..start();
     Map<String, dynamic> reply;
     try {
@@ -95,6 +112,8 @@ class RemoteCommandService {
         'test_print' => await _config.testPrint(command),
         'remote_access_open' => await _ref.read(remoteAccessReporterProvider).open(),
         'ping' => {'pong': true, 'version': await appVersion()},
+        'get_cart_lock' => CartLockRemote.state(_ref.read(settingsProvider)),
+        'set_cart_lock' => await _setCartLock(command, requestId),
         _ => throw StateError('unsupported: $type'),
       };
       reply = {'ok': true, 'data': data, 'durationMs': sw.elapsedMilliseconds};
@@ -150,6 +169,33 @@ class RemoteCommandService {
     await _ref.read(activityLogServiceProvider).logPosCommand('remote:set_config',
         details: 'requestId=$requestId keys=${(result['applied'] as List).join(',')}');
     return result;
+  }
+
+  /// The owner's mobile app changes the cart lock. Checked all-or-nothing,
+  /// saved as the settings screen would, logged with the values (these are
+  /// switches and a number, nothing private), and announced on the till when
+  /// the lock itself flips.
+  Future<Map<String, dynamic>> _setCartLock(
+      Map<String, dynamic> command, String requestId) async {
+    final changes = CartLockRemote.parse(command);
+    final wasLocked = _ref.read(settingsProvider).cartLockEnabled;
+    await CartLockRemote.apply(_ref.read(settingsProvider.notifier), changes);
+    final after = _ref.read(settingsProvider);
+    await _ref.read(activityLogServiceProvider).logPosCommand(
+        'remote:set_cart_lock',
+        details: 'requestId=$requestId '
+            '${changes.entries.map((e) => '${e.key}=${e.value}').join(' ')}');
+    if (after.cartLockEnabled != wasLocked) {
+      final l10n = AppLocalizations(Locale(after.language));
+      SnackBarHelper.showToast(
+        l10n.translate(after.cartLockEnabled
+            ? 'cart_lock_on_remote'
+            : 'cart_lock_off_remote'),
+        kind: ToastKind.info,
+        duration: const Duration(seconds: 6),
+      );
+    }
+    return CartLockRemote.state(after);
   }
 
   // ── remote_sql ──────────────────────────────────────────────────────────

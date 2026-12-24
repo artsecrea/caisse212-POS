@@ -23,6 +23,9 @@ enum ZReportSection {
   byWaiter('summary_by_waiter'),
   liveStatuses('live_statuses'),
   cancellations('cancellations'),
+  /// Money taken off carts before they were saved, and discounts / prices,
+  /// per person (cart protection). Prints only when there is some.
+  cartVoids('cart_voids_title'),
   outstanding('outstanding_on_floor');
 
   /// The heading the band prints under — reused as its settings label so the

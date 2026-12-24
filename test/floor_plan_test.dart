@@ -264,6 +264,81 @@ void main() {
       expect(find.textContaining('no plan yet'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
+
+    testWidgets('zooms with the buttons, moves with one finger, still picks',
+        (tester) async {
+      tester.view.physicalSize = const Size(1200, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final picked = <int>[];
+      final container = ProviderContainer(overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        floorPlansProvider.overrideWith(
+            (ref) => Stream.value(FloorPlan.listFromJson(_reply))),
+        areaTablesProvider.overrideWith((ref) => Stream.value([
+              AreaTable(id: 31, name: 'T1', capacity: 4, areaId: 12,
+                  tableState: 'FREE',
+                  createdAt: DateTime(2026), updatedAt: DateTime(2026)),
+            ])),
+      ]);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          supportedLocales: const [Locale('en')],
+          home: Scaffold(
+            body: FloorPlanView(
+              initialAreaId: 12,
+              matches: (_) => true,
+              onSelect: (t) => picked.add(t.id),
+            ),
+          ),
+        ),
+      ));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      // On screen, after the zoom transform (getSize would be pre-zoom).
+      Size tableSize() => tester.getRect(find.text('T1')).size;
+      Offset tableAt() => tester.getCenter(find.text('T1'));
+
+      final before = tableSize();
+      // Nothing to fit or zoom out of yet.
+      expect(find.text('100%  ·  drag to move'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('225%'), findsOneWidget);
+      expect(tableSize().width, greaterThan(before.width * 2));
+
+      // One finger moves the zoomed plan: T1 (top-left) comes into view.
+      final start = tableAt();
+      await tester.dragFrom(const Offset(600, 400), const Offset(400, 300));
+      await tester.pumpAndSettle();
+      final moved = tableAt();
+      expect(moved.dx, greaterThan(start.dx));
+      expect(moved.dy, greaterThan(start.dy));
+
+      // A table is still a tap away while zoomed.
+      await tester.tap(find.text('T1'));
+      expect(picked, [31]);
+
+      // Fit puts it back.
+      await tester.tap(find.byIcon(Icons.fit_screen));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('%  ·'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
   });
 }
 

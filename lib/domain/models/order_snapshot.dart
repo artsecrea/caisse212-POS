@@ -28,6 +28,8 @@ Map<String, dynamic> orderToSnapshot(CurrentOrder o) => {
       'deliveryAddress': o.deliveryAddress,
       'reference': o.reference,
       'reservationCode': o.reservationCode,
+      'salesChannelId': o.salesChannelId,
+      'salesChannelName': o.salesChannelName,
       'numberOfPersons': o.numberOfPersons,
       'tip': o.tip,
       'deliveryFee': o.deliveryFee,
@@ -61,6 +63,8 @@ CurrentOrder orderFromSnapshot(Map<String, dynamic> j) => CurrentOrder(
       deliveryAddress: j['deliveryAddress'] as String?,
       reference: j['reference'] as String?,
       reservationCode: j['reservationCode'] as String?,
+      salesChannelId: _int(j['salesChannelId']),
+      salesChannelName: j['salesChannelName'] as String?,
       numberOfPersons: _int(j['numberOfPersons']) ?? 1,
       tip: _dbl(j['tip']) ?? 0.0,
       deliveryFee: _dbl(j['deliveryFee']),
@@ -97,6 +101,7 @@ Map<String, dynamic> _itemToSnapshot(OrderItem i) => {
       'note': i.note,
       'courseNo': i.courseNo,
       'toFollow': i.toFollow,
+      'followRound': i.followRound,
       'followReleasedAt': i.followReleasedAt?.toIso8601String(),
       'ticketId': i.ticketId,
       'discount': i.discount,
@@ -113,6 +118,7 @@ Map<String, dynamic> _itemToSnapshot(OrderItem i) => {
       'serialId': i.serialId,
       'serialNumber': i.serialNumber,
       'serverId': i.serverId,
+      'lineUid': i.lineUid,
     };
 
 OrderItem _itemFromSnapshot(Map<String, dynamic> j) => OrderItem(
@@ -139,6 +145,7 @@ OrderItem _itemFromSnapshot(Map<String, dynamic> j) => OrderItem(
       note: j['note'] as String?,
       courseNo: _int(j['courseNo']),
       toFollow: j['toFollow'] as bool? ?? false,
+      followRound: (j['followRound'] as num?)?.toInt(),
       followReleasedAt: _date(j['followReleasedAt']),
       ticketId: _int(j['ticketId']),
       discount: _dbl(j['discount']) ?? 0.0,
@@ -155,6 +162,7 @@ OrderItem _itemFromSnapshot(Map<String, dynamic> j) => OrderItem(
       serialId: _int(j['serialId']),
       serialNumber: j['serialNumber'] as String?,
       serverId: _int(j['serverId']),
+      lineUid: j['lineUid'] as String?,
     );
 
 int? _int(Object? v) => (v as num?)?.toInt();

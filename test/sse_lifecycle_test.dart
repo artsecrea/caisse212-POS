@@ -66,14 +66,14 @@ void main() {
     expect(sse.stops, 0);
   });
 
-  test('turning SSE off still stops it, and on again reconnects once',
-      () async {
-    await container.read(settingsProvider.notifier).setSseEnabled(false);
-    container.read(sseLifecycleProvider);
-    expect(sse.running, isFalse);
-    await container.read(settingsProvider.notifier).setSseEnabled(true);
+  test('always on: an "off" stored by an older build is ignored', () async {
+    await container
+        .read(sharedPreferencesProvider)
+        .setBool(SettingsKeys.legacySseEnabled, false);
+    container.invalidate(settingsProvider);
+    container.invalidate(sseLifecycleProvider);
     container.read(sseLifecycleProvider);
     expect(sse.running, isTrue);
-    expect(sse.subscriptions, 2);
+    expect(sse.subscriptions, 1);
   });
 }

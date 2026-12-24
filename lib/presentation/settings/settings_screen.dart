@@ -38,6 +38,7 @@ import '../../utils/full_logout.dart';
 import '../../services/z_day_resolver.dart';
 import '../../providers/admin_elevation_provider.dart';
 import '../widgets/adaptive_text_field.dart';
+import 'settings_search.dart';
 import '../../utils/snackbar_helper.dart';
 
 /// Lower-cased because Windows reports e.g. `DESKTOP-JDJEKZB`; DNS/NetBIOS
@@ -60,6 +61,14 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   int _selectedNavIndex = 0;
+
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+  bool get _searching => _query.trim().length >= 2;
+
+  /// Around the section page, to find the tapped result's text in it.
+  final GlobalKey _contentKey = GlobalKey();
+  OverlayEntry? _flash;
 
   // Owned by the State, not rebuilt per frame. A controller created inside
   // `build` is a fresh object on every rebuild, and every settings write
@@ -101,6 +110,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _quickCashController.dispose();
     _notePresetsController.dispose();
     _deliveryFeePresetsController.dispose();
+    _searchController.dispose();
+    _flash?.remove();
     super.dispose();
   }
 
@@ -143,6 +154,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       NavItem(
           icon: Icons.contactless_rounded,
           label: l10n.translate('staff_id_settings')),
+    if (isAdmin)
+      NavItem(
+          icon: Icons.shield_outlined,
+          label: l10n.translate('cart_protection')),
   ];
 
   @override
@@ -250,6 +265,30 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     child: Column(
                       children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                          child: AdaptiveKeyboardTextField(
+                            controller: _searchController,
+                            onChanged: (v) => setState(() => _query = v),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              hintText: l10n.translate('settings_search_hint'),
+                              prefixIcon: const Icon(Icons.search, size: 20),
+                              suffixIcon: _query.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () => setState(() {
+                                        _searchController.clear();
+                                        _query = '';
+                                      }),
+                                    ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                          ),
+                        ),
                         Expanded(
                           child: ListView.separated(
                             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -273,7 +312,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   // Right Content
                   Expanded(
                     flex: 3,
-                    child: SingleChildScrollView(
+                    child: _searching
+                        ? _buildSearchResults(l10n, navItems)
+                        : SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
                       child: AbsorbPointer(
                         // About (index 8) is the update check and the logout —
@@ -284,11 +325,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               (!canEditSettings && _selectedNavIndex != 8)
                                   ? 0.6
                                   : 1.0,
-                          child: _buildContentForIndex(
-                            index: _selectedNavIndex,
-                            settings: settings,
-                            settingsNotifier: settingsNotifier,
-                            context: context,
+                          child: KeyedSubtree(
+                            key: _contentKey,
+                            child: _buildContentForIndex(
+                              index: _selectedNavIndex,
+                              settings: settings,
+                              settingsNotifier: settingsNotifier,
+                              context: context,
+                            ),
                           ),
                         ),
                       ),
@@ -375,6 +419,144 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  Widget _buildSearchResults(AppLocalizations l10n, List<NavItem> navItems) {
+    final cs = Theme.of(context).colorScheme;
+    final hits = searchSettings(
+      _query,
+      sectionCount: navItems.length,
+      tr: l10n.translate,
+    );
+    if (hits.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.search_off, size: 40, color: cs.outline),
+              const SizedBox(height: 8),
+              Text(
+                l10n
+                    .translate('settings_search_none')
+                    .replaceAll('{0}', _query.trim()),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final rows = <Widget>[];
+    int? lastSection;
+    for (final hit in hits) {
+      if (hit.section != lastSection) {
+        final section = hit.section;
+        lastSection = section;
+        final nav = navItems[section];
+        // Tapping the header opens the section itself.
+        rows.add(Padding(
+          padding: EdgeInsets.only(top: rows.isEmpty ? 0 : 12, bottom: 2),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: () => _openSearchHit(SettingsSearchHit(
+                section: section, title: nav.label, isSection: true)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(children: [
+                Icon(nav.icon, size: 16, color: cs.primary),
+                const SizedBox(width: 6),
+                Text(nav.label,
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold, color: cs.primary)),
+              ]),
+            ),
+          ),
+        ));
+      }
+      if (hit.isSection) continue; // the header above is the section itself
+      rows.add(ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        title: Text(hit.title),
+        subtitle: hit.subtitle == null
+            ? null
+            : Text(hit.subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: () => _openSearchHit(hit),
+      ));
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: rows);
+  }
+
+  /// Opens the hit's section, then scrolls its setting into view and outlines
+  /// it for a moment.
+  void _openSearchHit(SettingsSearchHit hit) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _selectedNavIndex = hit.section;
+      _searchController.clear();
+      _query = '';
+    });
+    if (hit.isSection) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final root = _contentKey.currentContext as Element?;
+      if (root == null) return;
+      final want = hit.title.trim();
+      Element? found;
+      void visit(Element e) {
+        if (found != null) return;
+        final w = e.widget;
+        if (w is RichText && w.text.toPlainText().trim() == want) {
+          found = e;
+          return;
+        }
+        e.visitChildren(visit);
+      }
+
+      root.visitChildren(visit);
+      final target = found;
+      if (target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: 0.3,
+        duration: const Duration(milliseconds: 300),
+      ).then((_) {
+        if (mounted && target.mounted) _outline(target);
+      });
+    });
+  }
+
+  void _outline(Element target) {
+    final box = target.renderObject;
+    if (box is! RenderBox || !box.hasSize) return;
+    final rect = (box.localToGlobal(Offset.zero) & box.size).inflate(8);
+    final color = Theme.of(context).colorScheme.primary;
+    _flash?.remove();
+    final entry = OverlayEntry(
+      builder: (_) => Positioned.fromRect(
+        rect: rect,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.08),
+              border: Border.all(color: color, width: 2),
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ),
+    );
+    _flash = entry;
+    Overlay.of(context).insert(entry);
+    Future.delayed(const Duration(milliseconds: 1800), () {
+      if (_flash == entry) {
+        entry.remove();
+        _flash = null;
+      }
+    });
+  }
+
   Widget _buildNavItem({
     required IconData icon,
     required String label,
@@ -459,6 +641,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         return _buildKitchenRulesContent(settings, settingsNotifier, context);
       case 15:
         return const StaffIdSettingsSection();
+      case 16:
+        return _buildCartProtectionContent(settings, settingsNotifier, context);
       default:
         return const SizedBox.shrink();
     }
@@ -537,6 +721,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       isThreeLine: true,
                     ),
                   ),
+                if (settings.aSuivreEnabled)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 24),
+                    child: ListTile(
+                      title: Text(l10n.translate('a_suivre_max_rounds')),
+                      subtitle: Text(
+                        l10n.translate('a_suivre_max_rounds_hint'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      isThreeLine: true,
+                      trailing: DropdownButton<int>(
+                        value: settings.aSuivreMaxRounds,
+                        items: [
+                          for (var n = 1; n <= 9; n++)
+                            DropdownMenuItem(value: n, child: Text('$n')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) settingsNotifier.setASuivreMaxRounds(v);
+                        },
+                      ),
+                    ),
+                  ),
                 const Divider(height: 1),
                 SwitchListTile(
                   value: settings.printKitchenCancellations,
@@ -551,6 +757,137 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
           ),
+        ),
+      ],
+    );
+  }
+
+  /// Cart protection — admin only (the nav entry is behind `isAdmin`): a
+  /// cashier who could turn the lock off is not subject to it. The lock, the
+  /// free undo and its window, and keeping each user's cart on disk sit on
+  /// one page because they are one feature (services/cart_lock.dart).
+  Widget _buildCartProtectionContent(
+    AppSettings settings,
+    SettingsNotifier settingsNotifier,
+    BuildContext context,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+
+    Widget card(Widget child) => Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: cs.outlineVariant),
+          ),
+          child: Padding(padding: const EdgeInsets.all(8), child: child),
+        );
+
+    final seconds = settings.cartUndoSeconds.clamp(1, 120);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.translate('cart_protection'),
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          l10n.translate('cart_protection_subtitle'),
+          style: TextStyle(color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 24),
+        card(SwitchListTile(
+          value: settings.cartLockEnabled,
+          onChanged: settingsNotifier.setCartLockEnabled,
+          title: Text(l10n.translate('cart_lock_enabled')),
+          subtitle: Text(
+            l10n.translate('cart_lock_enabled_hint'),
+            style: const TextStyle(fontSize: 12),
+          ),
+          isThreeLine: true,
+        )),
+        const SizedBox(height: 12),
+        card(Column(
+          children: [
+            SwitchListTile(
+              value: settings.cartUndoEnabled,
+              onChanged: settingsNotifier.setCartUndoEnabled,
+              title: Text(l10n.translate('cart_undo_enabled')),
+              subtitle: Text(
+                l10n.translate('cart_undo_enabled_hint'),
+                style: const TextStyle(fontSize: 12),
+              ),
+              isThreeLine: true,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.remove),
+                    onPressed: settings.cartUndoEnabled && seconds > 1
+                        ? () => settingsNotifier.setCartUndoSeconds(seconds - 1)
+                        : null,
+                  ),
+                  Expanded(
+                    child: Slider(
+                      value: seconds.toDouble(),
+                      min: 1,
+                      max: 120,
+                      divisions: 119,
+                      label: '$seconds s',
+                      onChanged: settings.cartUndoEnabled
+                          ? (v) => settingsNotifier.setCartUndoSeconds(v.round())
+                          : null,
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.add),
+                    onPressed: settings.cartUndoEnabled && seconds < 120
+                        ? () => settingsNotifier.setCartUndoSeconds(seconds + 1)
+                        : null,
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 150,
+                    child: Text(
+                      l10n
+                          .translate('cart_undo_seconds')
+                          .replaceAll('{0}', '$seconds'),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        )),
+        const SizedBox(height: 12),
+        card(SwitchListTile(
+          value: settings.cartPersistPerUser,
+          onChanged: settingsNotifier.setCartPersistPerUser,
+          title: Text(l10n.translate('cart_persist_per_user')),
+          subtitle: Text(
+            l10n.translate('cart_persist_per_user_hint'),
+            style: const TextStyle(fontSize: 12),
+          ),
+          isThreeLine: true,
+        )),
+        const SizedBox(height: 16),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.info_outline, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                l10n.translate('cart_lock_permissions_note'),
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -762,6 +1099,74 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             if (t != null) settingsNotifier.setZWarnCutoffTime(t);
                           }
                         : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          l10n.translate('z_clock_close'),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          l10n.translate('z_clock_close_hint'),
+          style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: cs.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              children: [
+                SwitchListTile(
+                  value: settings.zClockCloseEnabled,
+                  onChanged: settingsNotifier.setZClockCloseEnabled,
+                  title: Text(l10n.translate('z_clock_close_enable')),
+                  subtitle: Text(
+                    l10n.translate('z_clock_close_enable_hint'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  isThreeLine: true,
+                ),
+                ListTile(
+                  enabled: settings.zClockCloseEnabled,
+                  leading: const Icon(Icons.alarm),
+                  title: Text(l10n.translate('z_clock_close_time')),
+                  trailing: DropdownButton<String>(
+                    value: settings.zClockCloseTime,
+                    items: [
+                      for (final t in {
+                        for (var m = 0; m < 24 * 60; m += 30)
+                          '${(m ~/ 60).toString().padLeft(2, '0')}:'
+                              '${(m % 60).toString().padLeft(2, '0')}',
+                        settings.zClockCloseTime,
+                      }.toList()..sort())
+                        DropdownMenuItem(value: t, child: Text(t)),
+                    ],
+                    onChanged: settings.zClockCloseEnabled
+                        ? (t) {
+                            if (t != null) settingsNotifier.setZClockCloseTime(t);
+                          }
+                        : null,
+                  ),
+                ),
+                SwitchListTile(
+                  value: settings.zClockClosePrintAtLogin,
+                  onChanged: settings.zClockCloseEnabled
+                      ? settingsNotifier.setZClockClosePrintAtLogin
+                      : null,
+                  title: Text(l10n.translate('z_clock_close_print')),
+                  subtitle: Text(
+                    l10n.translate('z_clock_close_print_hint'),
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ],
@@ -1367,6 +1772,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           subtitle: l10n.translate('customer_display_subtitle'),
           value: settings.enableCustomerDisplay,
           onChanged: (value) => notifier.setEnableCustomerDisplay(value),
+        ),
+        const SizedBox(height: 12),
+        _buildSwitchTile(
+          context: context,
+          icon: settings.tapSound ? Icons.volume_up : Icons.volume_off,
+          title: l10n.translate('tap_sound'),
+          subtitle: l10n.translate('tap_sound_subtitle'),
+          value: settings.tapSound,
+          onChanged: (value) => notifier.setTapSound(value),
         ),
         const SizedBox(height: 24),
         // ── On-screen keyboard ──────────────────────────────────────
@@ -3780,23 +4194,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
         const SizedBox(height: 12),
 
-        // SSE real-time listener — admin only, off by default.
+        // The real-time stream is always on (no switch any more). Is the push
+        // actually working? Without this the only answer was in the log file:
+        // the service reconnects silently, so a till that had not been pushed
+        // an order in hours looked exactly like a quiet one. Admin only.
         if (isAdmin) ...[
-          _buildSwitchTile(
-            context: context,
-            icon: Icons.sensors,
-            title: l10n.translate('sse_listener'),
-            subtitle: l10n.translate('sse_listener_subtitle'),
-            value: settings.sseEnabled,
-            onChanged: (value) => notifier.setSseEnabled(value),
-          ),
-          // Is the push actually working? Without this the only answer was in
-          // the log file: the service reconnects silently, so a till that had
-          // not been pushed an order in hours looked exactly like a quiet one.
-          if (settings.sseEnabled) ...[
-            const SizedBox(height: 8),
-            const _SseStatusTile(),
-          ],
+          const _SseStatusTile(),
           const SizedBox(height: 12),
         ],
 

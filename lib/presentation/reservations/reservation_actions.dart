@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../widgets/cart_lock_ui.dart' show switchCartToOrder;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
@@ -238,7 +239,8 @@ Future<bool> ringUpReservation(
       orderType: settings.defaultOrderType,
       zeroPriceTvaRate: settings.zeroPriceTvaRate,
     );
-    ref.read(orderProvider.notifier).loadOrder(order);
+    if (!context.mounted) return false;
+    switchCartToOrder(context, ref, order);
   } on StateError catch (e) {
     reservationToast(
       l10n.translate('res_missing_product').replaceAll('{name}', e.message),

@@ -1,4 +1,5 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
+import 'dart:isolate' show Isolate;
 import '../../services/pos_notifications.dart' show notifySessionPauseChange;
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -7,7 +8,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:bcrypt/bcrypt.dart';
 import 'package:loggecrea/loggecrea.dart';
-import 'package:window_manager/window_manager.dart';
 import '../../data/database/app_database.dart';
 import '../../providers/staff_id_provider.dart';
 import '../../services/staff_identity.dart';
@@ -30,6 +30,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../widgets/caisse212_logo.dart';
 import '../super_admin/super_admin_tap_target.dart';
 import '../../services/api_service.dart';
+import '../../services/z_clock_close.dart';
+import '../../services/app_window.dart';
 import '../../services/data_sync_service.dart';
 import '../../services/notification_params.dart';
 import '../../services/remote_support_service.dart';
@@ -54,6 +56,10 @@ import '../widgets/keypad_lab_screen.dart';
 import '../widgets/test_mode_screen.dart';
 import '../../utils/snackbar_helper.dart';
 
+/// bcrypt on a background isolate. Top-level so the closure captures only the
+/// two strings — one built inside the State would drag the State along.
+Future<bool> _checkpwOffThread(String password, String hash) =>
+    Isolate.run(() => BCrypt.checkpw(password, hash));
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -78,6 +84,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   String? _appVersion;
   List<User> _availableUsers = [];
   String? _selectedUsername;
+
+  /// The first users query has answered (it waits for any pending database
+  /// migration, which can take a while after an update).
+  bool _usersLoaded = false;
+
+  /// The first users query is still running after a few seconds.
+  bool _usersSlow = false;
+
+  /// Cashier id → status ('active' / 'paused') of their open session.
+  Map<int, String> _openSessions = const {};
+
+  /// What a running sign-in or sync is doing, shown under the button so a
+  /// long wait is never just a spinner.
+  String? _loadingStep;
+
+  /// Manual sync progress, 0..1.
+  double? _syncProgress;
 
   /// Staff PIN / badge sign-in shown instead of user + password (only when
   /// the terminal has it switched on).
@@ -198,11 +221,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   // ── Data ───────────────────────────────────────────────────────────────────
 
   Future<void> _loadUsers() async {
+    final slowTimer = _usersLoaded
+        ? null
+        : Timer(const Duration(seconds: 4), () {
+            if (mounted && !_usersLoaded) setState(() => _usersSlow = true);
+          });
     try {
       final database = ref.read(databaseProvider);
       final users = await database.select(database.users).get();
+      final open = await (database.select(database.cashSessions)
+            ..where((s) => s.status.isIn(const ['active', 'paused'])))
+          .get();
       if (!mounted) return;
       setState(() {
+        _usersLoaded = true;
+        _usersSlow = false;
+        _openSessions = {for (final s in open) s.cashierId: s.status};
         _availableUsers = users;
         // A sync can delete or rename the selected user; the dropdown asserts
         // if its value is missing from the items.
@@ -213,8 +247,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       });
     } catch (e) {
-      debugPrint('Error loading users: $e');
+      Logger.instance.error('Login: could not load users: $e');
+      if (mounted) {
+        setState(() {
+          _usersLoaded = true;
+          _usersSlow = false;
+        });
+      }
+    } finally {
+      slowTimer?.cancel();
     }
+  }
+
+  void _setStep(String key) {
+    if (!mounted) return;
+    setState(() => _loadingStep = AppLocalizations.of(context)!.translate(key));
   }
 
   Future<void> _loadVersion() async {
@@ -226,10 +273,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   Future<void> _checkFullScreenStatus() async {
     try {
-      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
-        final isFullScreen = await windowManager.isFullScreen();
-        if (mounted) setState(() => _isFullScreen = isFullScreen);
-      }
+      final isFullScreen = await AppWindow.isFullScreen();
+      if (mounted) setState(() => _isFullScreen = isFullScreen);
     } catch (_) {}
   }
 
@@ -239,19 +284,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     try {
       final newState = !_isFullScreen;
       if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
-        // NOTE: waitUntilReadyToShow() is an init-only API — calling it on every
-        // toggle pokes the window's "ready" lifecycle and is a known cause of
-        // post-fullscreen pointer/layout desync on Windows. Don't call it here.
-        await windowManager.setFullScreen(newState);
-        await Future.delayed(const Duration(milliseconds: 100));
+        // AppWindow, not window_manager: on Windows the plugin's fullscreen
+        // left the Flutter view out of step with the window and the UI
+        // stopped answering taps.
+        final actual = await AppWindow.setFullScreen(newState);
         if (mounted) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) {
-              setState(() {
-                _isFullScreen = newState;
-                _isTogglingFullscreen = false;
-              });
-            }
+          setState(() {
+            _isFullScreen = actual;
+            _isTogglingFullscreen = false;
           });
         }
       } else if (Platform.isAndroid || Platform.isIOS) {
@@ -269,14 +309,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       }
     } catch (e) {
-      debugPrint('Error toggling fullscreen: $e');
-      if (mounted) {
-        setState(() {
-          _isFullScreen = !_isFullScreen;
-          _isTogglingFullscreen = false;
-        });
-      }
+      Logger.instance.error('Login: fullscreen toggle failed: $e');
+      if (mounted) setState(() => _isTogglingFullscreen = false);
     }
+  }
+
+  /// Same setting as Settings → on-screen keyboard, reachable before sign-in
+  /// (off by default on phones and tablets).
+  Future<void> _toggleOnscreenKeyboard() async {
+    final l10n = AppLocalizations.of(context)!;
+    final on = !ref.read(showOnscreenKeyboardProvider);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await ref.read(settingsProvider.notifier).setShowOnscreenKeyboard(on);
+    SnackBarHelper.showToast(
+        l10n.translate(on ? 'onscreen_keyboard_on' : 'onscreen_keyboard_off'),
+        kind: ToastKind.info);
   }
 
   // ── Server config dialog ───────────────────────────────────────────────────
@@ -344,7 +391,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (verified != true) {
       if (mounted) {
         final l10n = AppLocalizations.of(context)!;
-        final cs = Theme.of(context).colorScheme;
         SnackBarHelper.showToast(l10n.translate('invalid_password_date'), kind: ToastKind.error);
       }
       return;
@@ -539,16 +585,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _loadingStep = l10n.translate('syncing_data');
+      _syncProgress = 0;
     });
     try {
       final prefs = ref.read(sharedPreferencesProvider);
       final apiService = ApiService(prefs);
       final database = ref.read(databaseProvider);
       final syncService = DataSyncService(database, apiService, prefs);
-      if (mounted) {
-        SnackBarHelper.showToast(l10n.translate('syncing_data'), kind: ToastKind.info, duration: const Duration(seconds: 2));
-      }
+      syncService.onProgress = (message, progress) {
+        if (!mounted) return;
+        setState(() {
+          _loadingStep = '${l10n.translate('syncing_data')} — $message';
+          _syncProgress = progress;
+        });
+      };
       await syncService.syncAllData();
+      _setStep('login_step_rules');
       // Sync session rules in the background (best-effort — 404 is fine).
       final rules = await syncService.syncSessionRules();
       if (rules != null && mounted) {
@@ -563,7 +616,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         SnackBarHelper.showToast('${l10n.translate('sync_error')}: $e', kind: ToastKind.error);
       }
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadingStep = null;
+          _syncProgress = null;
+        });
+      }
     }
   }
 
@@ -601,6 +660,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _loadingStep = l10n.translate('login_step_checking');
     });
 
     try {
@@ -630,8 +690,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         return;
       }
 
+      // bcrypt is deliberately slow; on the UI thread it froze the spinner.
       final hash = user.password;
-      final verified = BCrypt.checkpw(password, hash);
+      final verified = await _checkpwOffThread(password, hash);
 
       bool customVerified = false;
       if (!verified) {
@@ -639,7 +700,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         final customHash = prefs.getString('custom_password_${user.id}');
         if (customHash != null) {
           try {
-            customVerified = BCrypt.checkpw(password, customHash);
+            customVerified = await _checkpwOffThread(password, customHash);
           } catch (_) {}
         }
       }
@@ -667,7 +728,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _shakeCtrl.forward(from: 0);
     }
 
-    setState(() => _isLoading = false);
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _loadingStep = null;
+      });
+    }
   }
 
   /// Everything after the credentials check: Z gate, session, navigation.
@@ -676,6 +742,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       {required bool viaMaster, StaffIdentity? staff}) async {
     final l10n = AppLocalizations.of(context)!;
     final database = ref.read(databaseProvider);
+      // The admin's opt-in clock close, caught up here for a till that was
+      // off at the close time — before the Z gate, so this login opens the
+      // new Z instead of joining the one that should have closed.
+      if (ref.read(settingsProvider).zClockCloseEnabled) {
+        _setStep('login_step_z_clock');
+        await runZClockClose(ref, atLogin: true)
+            .timeout(const Duration(seconds: 30), onTimeout: () => null);
+      }
+      _setStep('login_step_z');
       // Z gate. Decided here — after the password is verified but BEFORE any
       // state is set — so a login the Z rules refuse leaves the app cleanly
       // logged out. Inside the session try/catch below, currentUser would
@@ -704,6 +779,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               viaMasterPassword: true)
           : null;
 
+      _setStep('login_step_session');
       // Record the login time so the users table shows an accurate last login.
       try {
         await ref.read(userRepositoryProvider).updateLastLogin(user.id);
@@ -780,10 +856,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ref.read(currentSessionProvider.notifier).state = newSession;
           // Push the new session to the server immediately (best-effort).
           // If offline, isSynced stays false and syncSessionsBulk covers it later.
+          // Bounded: a slow server must not hold the cashier at the login.
+          _setStep('login_step_sync_session');
           try {
             final prefs = ref.read(sharedPreferencesProvider);
             await DataSyncService(ref.read(databaseProvider), ApiService(prefs))
-                .syncSingleSession(newSession.id);
+                .syncSingleSession(newSession.id)
+                .timeout(const Duration(seconds: 6));
           } catch (_) {}
           await ref.read(activityLogServiceProvider)
               .logSessionStart(userId: user.id, username: actorName);
@@ -818,6 +897,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         return;
       }
 
+      // A Z the clock closed since the last sign-in prints now, before the
+      // screen goes (printZReport needs this screen's ref).
+      if (ref.read(sharedPreferencesProvider)
+              .getStringList(kZClockPendingPrintKey)
+              ?.isNotEmpty ??
+          false) {
+        _setStep('login_step_printing_z');
+        final failed = await printPendingClockZs(ref);
+        if (failed > 0 && mounted) {
+          SnackBarHelper.showToast(l10n.translate('z_clock_print_failed'),
+              kind: ToastKind.warning);
+        }
+      }
+
+      _setStep('login_step_opening');
       if (mounted) {
         Navigator.of(context).pushReplacement(MaterialPageRoute(
             // Named, so flows that return to the till can find it.
@@ -849,7 +943,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         } catch (e) {
           if (mounted) setState(() => _errorMessage = errorText(e, l10n));
         }
-        if (mounted) setState(() => _isLoading = false);
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+            _loadingStep = null;
+          });
+        }
         return null;
       }
     }
@@ -874,7 +973,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     } catch (e) {
       if (mounted) setState(() => _errorMessage = errorText(e, l10n));
     }
-    if (mounted) setState(() => _isLoading = false);
+    if (mounted) {
+      setState(() {
+        _isLoading = false;
+        _loadingStep = null;
+      });
+    }
     return null;
   }
 
@@ -1323,6 +1427,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
 
+          if (_isLoading && _loadingStep != null) ...[
+            const SizedBox(height: 14),
+            _LoadingStatus(text: _loadingStep!, progress: _syncProgress),
+          ],
+
           // Bench for the numeric keypad, which is not wired into any real
           // screen yet. `kReleaseMode` keeps it out of what ships — the tree
           // shaker drops the whole branch, so the lab never reaches a till.
@@ -1372,6 +1481,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return DropdownButtonFormField<String>(
       // Rebuild the field's internal state when a sync changes the user list.
       key: ValueKey(_availableUsers.map((u) => u.username).join('|')),
+      // Bounded width for the items: their Row (dot, name, session tag) has a
+      // Flexible, which throws under the unbounded width a non-expanded
+      // dropdown gives, and that broke the whole login layout on every
+      // relayout (fullscreen, resize).
+      isExpanded: true,
       value: _selectedUsername,
       decoration: InputDecoration(
         labelText: '${l10n.translate('username')} *',
@@ -1380,13 +1494,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       ),
-      hint: _availableUsers.isEmpty
-          ? Text(l10n.translate('loading_users'))
-          : null,
+      hint: _availableUsers.isEmpty ? _usersHint(l10n) : null,
       items: _availableUsers.map((user) {
+        final session = _openSessions[user.id];
         return DropdownMenuItem<String>(
           value: user.username,
-          child: Text(user.displayLabel),
+          child: _UserOption(
+            label: user.displayLabel,
+            sessionStatus: session,
+            sessionLabel: session == null
+                ? null
+                : l10n.translate(session == 'paused'
+                    ? 'login_session_paused'
+                    : 'login_session_open'),
+          ),
         );
       }).toList(),
       onChanged: _availableUsers.isEmpty
@@ -1400,6 +1521,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 });
               }
             },
+    );
+  }
+
+  /// Empty dropdown: still loading (and why it can be slow), or loaded with no
+  /// users at all, which needs a sync rather than more waiting.
+  Widget _usersHint(AppLocalizations l10n) {
+    if (_usersLoaded) {
+      return Text(l10n.translate('login_users_empty'),
+          maxLines: 2, overflow: TextOverflow.ellipsis);
+    }
+    return Row(
+      children: [
+        const SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            l10n.translate(_usersSlow ? 'login_users_slow' : 'loading_users'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
     );
   }
 
@@ -1457,6 +1603,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        _GlassButton(
+          onTap: _toggleOnscreenKeyboard,
+          onBrand: onBrand,
+          tooltip: l10n.translate('onscreen_keyboard'),
+          child: Icon(ref.watch(showOnscreenKeyboardProvider)
+              ? Icons.keyboard
+              : Icons.keyboard_hide),
+        ),
+        const SizedBox(width: 6),
         _GlassButton(
           onTap: _isTogglingFullscreen ? null : _toggleFullScreen,
           onBrand: onBrand,
@@ -1703,6 +1858,106 @@ class _ZDayChip extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// One user in the sign-in dropdown; green when they have a cash session
+/// open on this till (active or paused).
+class _UserOption extends StatelessWidget {
+  final String label;
+  final String? sessionStatus;
+  final String? sessionLabel;
+  const _UserOption(
+      {required this.label, this.sessionStatus, this.sessionLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final open = sessionStatus != null;
+    final green = Colors.green.shade600;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: open ? green : Colors.transparent,
+            border: Border.all(
+                color: open ? green : cs.outlineVariant, width: 1.5),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: open
+                ? TextStyle(color: green, fontWeight: FontWeight.w700)
+                : null,
+          ),
+        ),
+        if (open && sessionLabel != null) ...[
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: green.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              sessionLabel!,
+              style: TextStyle(
+                  fontSize: 11, color: green, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// What a running sign-in or sync is doing.
+class _LoadingStatus extends StatelessWidget {
+  final String text;
+  final double? progress;
+  const _LoadingStatus({required this.text, this.progress});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (progress != null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(value: progress, minHeight: 6),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (progress == null) ...[
+              const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+            ],
+            Flexible(
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

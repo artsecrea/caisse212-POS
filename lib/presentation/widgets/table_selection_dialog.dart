@@ -1,23 +1,32 @@
-// filepath: /home/arecrea/prj/posecrea/lib/presentation/widgets/table_selection_dialog.dart
-
 import 'package:flutter/material.dart';
-import '../../providers/settings_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/theme/app_theme.dart';
+import '../../data/database/app_database.dart' as db;
 import '../../providers/database_providers.dart';
 import '../../providers/order_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../utils/app_localizations.dart';
 import '../../utils/currency_formatter.dart';
-import '../../data/database/app_database.dart' as db;
+import '../../utils/snackbar_helper.dart';
 import 'call_waiter_dialog.dart';
 import 'floor_plan_view.dart';
 import 'keypad_field.dart';
-import '../../utils/snackbar_helper.dart';
 
+/// How the picker shows the floor.
+enum TablePickerView { grid, list, plan }
+
+/// The table picker: the whole screen, because it IS the floor.
+///
+/// One bar says where you are and what the floor holds; one toolbar narrows
+/// it down (area, search, free/occupied, waiter) and switches between grid,
+/// list and the back office's drawn plan. Everything below is the tables.
 class TableSelectionDialog extends ConsumerStatefulWidget {
   const TableSelectionDialog({Key? key}) : super(key: key);
 
   @override
-  ConsumerState<TableSelectionDialog> createState() => _TableSelectionDialogState();
+  ConsumerState<TableSelectionDialog> createState() =>
+      _TableSelectionDialogState();
 }
 
 class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
@@ -49,12 +58,11 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
     });
   }
 
-  bool _isGridView = true;
+  /// Remembered for the rest of the run: a floor that works from its plan
+  /// opens on it.
+  static TablePickerView _lastView = TablePickerView.grid;
+  TablePickerView _view = _lastView;
 
-  /// The back office's floor plan instead of the grid/list. Remembered for
-  /// the rest of the run: a floor that works from its plan opens on it.
-  static bool _lastPlanView = false;
-  bool _planView = _lastPlanView;
   String _searchQuery = '';
   String _filterOption = 'all'; // all, withOrder, withoutOrder
   int? _selectedAreaId; // null means "All Areas"
@@ -78,363 +86,248 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
     super.dispose();
   }
 
+  void _setView(TablePickerView v) => setState(() => _view = _lastView = v);
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final areasAsync = ref.watch(areasProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context)!;
     final currentOrder = ref.watch(orderProvider);
     final hasTable = currentOrder.tableId != null;
     final isSavedOrder = currentOrder.orderId != null;
-    final l10n = AppLocalizations.of(context)!;
+    final areas = ref.watch(areasProvider).valueOrNull ?? const <db.Area>[];
+    final tables =
+        ref.watch(areaTablesProvider).valueOrNull ?? const <db.AreaTable>[];
+    final plans = ref.watch(floorPlansProvider).valueOrNull ?? const [];
+    final waiterByOrder =
+        ref.watch(orderWaiterIdsProvider).valueOrNull ?? const <int, int>{};
 
-    final screen = MediaQuery.sizeOf(context);
+    // The plan needs a backend that serves plans; without one the choice is
+    // not offered, and a remembered "plan" falls back to the grid.
+    final view = _view == TablePickerView.plan && plans.isEmpty
+        ? TablePickerView.grid
+        : _view;
 
-    return Dialog(
-      backgroundColor: Theme.of(context).dialogBackgroundColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: EdgeInsets.zero,
-      child: Container(
-        width: screen.width * 0.85,
-        height: screen.height * 0.85,
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            Row(
-              children: [
-                Text(
-                  _transferMode
-                      ? l10n.translate('transfer_order')
-                      : l10n.translate('select_table'),
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                const Spacer(),
-                // Only offered when there is something to move: a saved order
-                // that is currently sitting on a table.
-                if (hasTable && isSavedOrder)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: _transferMode
-                        ? FilledButton.icon(
-                            onPressed: () =>
-                                setState(() => _transferMode = false),
-                            icon: const Icon(Icons.close, size: 18),
-                            label: Text(l10n.translate('cancel')),
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: () =>
-                                setState(() => _transferMode = true),
-                            icon: const Icon(Icons.swap_horiz, size: 18),
-                            label: Text(l10n.translate('transfer')),
-                          ),
-                  ),
-                // Show current table info when in transfer mode
-                if (hasTable && isSavedOrder)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: isDark ? Colors.blue[900] : Colors.blue[50],
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isDark ? Colors.blue[700]! : Colors.blue[200]!,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.table_restaurant,
-                            size: 16,
-                            color: isDark ? Colors.blue[300] : Colors.blue[700],
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${l10n.translate('current')}: ${currentOrder.tableName}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: isDark ? Colors.blue[300] : Colors.blue[700],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                // Unselect button - only show if a table is selected AND order is NOT saved
-                if (hasTable && !isSavedOrder)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).pop({
-                          'action': 'unselect',
-                        });
-                      },
-                      icon: const Icon(Icons.clear, size: 18),
-                      label: Text(l10n.translate('unselect_table')),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isDark
-                            ? Colors.orange[800]
-                            : Colors.orange[600],
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      ),
-                    ),
-                  ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: Icon(
-                    Icons.close,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
+    bool matches(db.AreaTable t) => tableMatchesFilters(
+          t,
+          searchQuery: _searchQuery,
+          filterOption: _filterOption,
+          selectedWaiterId: _selectedWaiterId,
+          waiterByOrder: waiterByOrder,
+        );
 
-            // What the floor is holding. The two figures a cashier taking
-            // over a shift asks for first, and the reason the per-table
-            // amounts below exist at all.
-            const _FloorTotalsBar(),
-            const SizedBox(height: 12),
+    // Counts for the status filter: the tables of the chosen area (all of
+    // them while searching, like the grid).
+    final inScope = [
+      for (final t in tables)
+        if (_searchQuery.isNotEmpty ||
+            _selectedAreaId == null ||
+            t.areaId == _selectedAreaId)
+          t
+    ];
+    final occupiedCount = inScope.where((t) => t.orderId != null).length;
 
-            // Area Selection Chips
-            areasAsync.when(
-              data: (areas) {
-                if (areas.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return Dialog.fullscreen(
+      backgroundColor: scheme.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ── Top bar: where you are, what the floor holds, what you can do.
+          Material(
+            color: scheme.surfaceContainer,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+                child: Row(
                   children: [
-                    Text(
-                      '${l10n.translate('select_area')}:',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onSurface,
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                      tooltip: l10n.translate('close'),
+                      iconSize: 28,
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _transferMode ? Icons.swap_horiz : Icons.table_restaurant,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        _transferMode
+                            ? l10n.translate('transfer_order')
+                            : l10n.translate('select_table'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w800),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 40,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          // "All" chip
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(l10n.translate('all')),
-                              selected: _selectedAreaId == null,
-                              onSelected: (selected) {
-                                setState(() {
-                                  _selectedAreaId = null;
-                                });
-                              },
-                              selectedColor: Theme.of(context).colorScheme.primary,
-                              backgroundColor:
-                                  Theme.of(context).colorScheme.surfaceContainerHighest,
-                              labelStyle: TextStyle(
-                                color: _selectedAreaId == null
-                                    ? Theme.of(context).colorScheme.onPrimary
-                                    : Theme.of(context).colorScheme.onSurface,
-                                fontWeight: _selectedAreaId == null
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          ),
-                          // Area chips
-                          ...areas.map((area) => Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(area.name),
-                              selected: _selectedAreaId == area.id,
-                              onSelected: (selected) {
-                                setState(() {
-                                  _selectedAreaId = selected ? area.id : null;
-                                });
-                              },
-                              selectedColor: Theme.of(context).colorScheme.primary,
-                              backgroundColor:
-                                  Theme.of(context).colorScheme.surfaceContainerHighest,
-                              labelStyle: TextStyle(
-                                color: _selectedAreaId == area.id
-                                    ? Theme.of(context).colorScheme.onPrimary
-                                    : Theme.of(context).colorScheme.onSurface,
-                                fontWeight: _selectedAreaId == area.id
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          )),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                );
-              },
-              loading: () => const SizedBox.shrink(),
-              error: (_, __) => const SizedBox.shrink(),
-            ),
-
-            // Search and filter controls
-            Row(
-              children: [
-                Expanded(
-                  // Table names are numbers on almost every floor, so the
-                  // search gets the anchored digit pad rather than nothing at
-                  // all on a touch-only till.
-                  child: KeypadField(
-                    controller: _searchController,
-                    style: TextStyle(color: Theme.of(context).colorScheme.onSurface),
-                    decoration: InputDecoration(
-                      hintText: l10n.translate('search_tables'),
-                      hintStyle: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.5),
-                      ),
-                      prefixIcon: Icon(
-                        Icons.search,
-                        color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                          color: Theme.of(context).colorScheme.outline,
-                        ),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                          color: Theme.of(context).colorScheme.outline.withOpacity(0.5),
-                        ),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(
-                          color: Theme.of(context).primaryColor,
-                          width: 2,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      isDense: true,
-                      filled: true,
-                      fillColor: isDark
-                          ? Theme.of(context).colorScheme.surfaceContainerHighest
-                          : Theme.of(context).colorScheme.surfaceContainerHighest,
-                    ),
-                    onChanged: (value) {
-                      setState(() {
-                        _searchQuery = value.toLowerCase();
-                        // When searching, show all areas
-                        if (_searchQuery.isNotEmpty) {
-                          _selectedAreaId = null;
-                        }
-                      });
-                    },
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? Theme.of(context).colorScheme.surfaceContainerHighest
-                        : Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: Theme.of(context).colorScheme.outline.withOpacity(0.5),
-                    ),
-                  ),
-                  child: DropdownButton<String>(
-                    value: _filterOption,
-                    icon: Icon(
-                      Icons.filter_list,
-                      color: Theme.of(context).colorScheme.onSurface.withOpacity(0.7),
-                    ),
-                    underline: Container(),
-                    dropdownColor: Theme.of(context).colorScheme.surface,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurface,
-                      fontSize: 14,
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'all',
-                        child: Text(l10n.translate('all_tables')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'withOrder',
-                        child: Text(l10n.translate('with_order')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'withoutOrder',
-                        child: Text(l10n.translate('available')),
+                    if (hasTable) ...[
+                      const SizedBox(width: 12),
+                      _Pill(
+                        icon: Icons.place_outlined,
+                        label:
+                            '${l10n.translate('current')}: ${currentOrder.tableName ?? ''}',
+                        color: scheme.primary,
                       ),
                     ],
-                    onChanged: (value) {
-                      setState(() {
-                        _filterOption = value!;
-                      });
-                    },
-                  ),
+                    const SizedBox(width: 16),
+                    const Expanded(child: _FloorTotalsBar()),
+                    const SizedBox(width: 12),
+                    // Only offered when there is something to move: a saved
+                    // order that is currently sitting on a table.
+                    if (hasTable && isSavedOrder)
+                      _transferMode
+                          ? FilledButton.icon(
+                              onPressed: () =>
+                                  setState(() => _transferMode = false),
+                              icon: const Icon(Icons.close, size: 18),
+                              label: Text(l10n.translate('cancel')),
+                            )
+                          : OutlinedButton.icon(
+                              onPressed: () =>
+                                  setState(() => _transferMode = true),
+                              icon: const Icon(Icons.swap_horiz, size: 18),
+                              label: Text(l10n.translate('transfer')),
+                            ),
+                    // Unselect — only for a table picked on an order that is
+                    // not saved yet.
+                    if (hasTable && !isSavedOrder)
+                      FilledButton.tonalIcon(
+                        onPressed: () => Navigator.of(context)
+                            .pop({'action': 'unselect'}),
+                        icon: const Icon(Icons.clear, size: 18),
+                        label: Text(l10n.translate('unselect_table')),
+                      ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                // Who is on the floor. Only the waiters actually holding a
-                // table are listed: a roster of everyone who has ever worked
-                // here is a scrolling list of dead ends.
-                Consumer(builder: (context, ref, _) {
-                  final waiters = ref.watch(waitersProvider).valueOrNull ?? [];
-                  final onFloor =
-                      ref.watch(orderWaiterIdsProvider).valueOrNull?.values.toSet() ??
-                          const <int>{};
-                  final shown =
-                      waiters.where((w) => onFloor.contains(w.id)).toList();
-                  if (shown.isEmpty) return const SizedBox.shrink();
-                  // A waiter who leaves the floor while their filter is active
-                  // would otherwise leave the dropdown on a value it no longer
-                  // offers, which throws.
-                  final value =
-                      shown.any((w) => w.id == _selectedWaiterId)
-                          ? _selectedWaiterId
-                          : null;
-                  return Container(
+              ),
+            ),
+          ),
+          if (_transferMode)
+            Container(
+              color: AppTheme.tintFill(context, Colors.blue),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline,
+                      size: 18, color: AppTheme.tintOn(context, Colors.blue)),
+                  const SizedBox(width: 8),
+                  Text(
+                    l10n.translate('transfer_pick_free_table'),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.tintOn(context, Colors.blue),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          // ── Toolbar: narrow the floor down, pick how to see it. One row on
+          // a wide screen; on a till-sized one the areas and the view switch
+          // share the first row and the filters get the second.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: LayoutBuilder(builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 1500;
+              // The plan picks its own floor / area (a plan is one area).
+              final areaTabs = view != TablePickerView.plan
+                  ? _AreaTabs(
+                      areas: areas,
+                      tables: tables,
+                      selected: _selectedAreaId,
+                      onSelect: (id) => setState(() => _selectedAreaId = id),
+                    )
+                  : const SizedBox.shrink();
+              // Table names are numbers on almost every floor, so the search
+              // gets the anchored digit pad rather than nothing at all on a
+              // touch-only till.
+              final search = KeypadField(
+                controller: _searchController,
+                decoration: InputDecoration(
+                  hintText: l10n.translate('search_tables'),
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () => setState(() {
+                            _searchController.clear();
+                            _searchQuery = '';
+                          }),
+                        ),
+                  isDense: true,
+                  filled: true,
+                  fillColor: scheme.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: AppTheme.brMd,
+                    borderSide: BorderSide.none,
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                ),
+                onChanged: (value) => setState(() {
+                  _searchQuery = value.toLowerCase();
+                  // When searching, show all areas
+                  if (_searchQuery.isNotEmpty) _selectedAreaId = null;
+                }),
+              );
+              final status = SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: 'all',
+                    label: Text('${l10n.translate('all')} ${inScope.length}'),
+                  ),
+                  ButtonSegment(
+                    value: 'withOrder',
+                    icon: const Icon(Icons.circle,
+                        size: 10, color: Colors.orange),
+                    label:
+                        Text('${l10n.translate('occupied')} $occupiedCount'),
+                  ),
+                  ButtonSegment(
+                    value: 'withoutOrder',
+                    icon:
+                        const Icon(Icons.circle, size: 10, color: Colors.green),
+                    label: Text(
+                        '${l10n.translate('free')} ${inScope.length - occupiedCount}'),
+                  ),
+                ],
+                selected: {_filterOption},
+                onSelectionChanged: (v) =>
+                    setState(() => _filterOption = v.first),
+              );
+              // Who is on the floor. Only the waiters actually holding a
+              // table are listed: a roster of everyone who has ever worked
+              // here is a scrolling list of dead ends.
+              final waiter = Consumer(builder: (context, ref, _) {
+                final waiters = ref.watch(waitersProvider).valueOrNull ?? [];
+                final onFloor = waiterByOrder.values.toSet();
+                final shown =
+                    waiters.where((w) => onFloor.contains(w.id)).toList();
+                if (shown.isEmpty) return const SizedBox.shrink();
+                // A waiter who leaves the floor while their filter is active
+                // would otherwise leave the dropdown on a value it no longer
+                // offers, which throws.
+                final value = shown.any((w) => w.id == _selectedWaiterId)
+                    ? _selectedWaiterId
+                    : null;
+                return Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 12),
+                  child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .outline
-                            .withOpacity(0.5),
-                      ),
+                      color: scheme.surfaceContainerHighest,
+                      borderRadius: AppTheme.brMd,
                     ),
                     child: DropdownButton<int?>(
                       value: value,
-                      icon: Icon(
-                        Icons.person_outline,
-                        color: Theme.of(context)
-                            .colorScheme
-                            .onSurface
-                            .withOpacity(0.7),
-                      ),
-                      underline: Container(),
-                      dropdownColor: Theme.of(context).colorScheme.surface,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.onSurface,
-                        fontSize: 14,
-                      ),
+                      icon: const Icon(Icons.person_outline),
+                      underline: const SizedBox.shrink(),
                       items: [
                         DropdownMenuItem<int?>(
                           value: null,
@@ -449,83 +342,180 @@ class _TableSelectionDialogState extends ConsumerState<TableSelectionDialog> {
                       ],
                       onChanged: (v) => setState(() => _selectedWaiterId = v),
                     ),
-                  );
-                }),
-                const SizedBox(width: 8),
-                // Plan view — only once a backend that serves plans has
-                // synced at least one.
-                if (ref.watch(floorPlansProvider).valueOrNull?.isNotEmpty ??
-                    false) ...[
-                  IconButton(
-                    icon: Icon(
-                      Icons.map_outlined,
-                      color: _planView
-                          ? Theme.of(context).colorScheme.onPrimary
-                          : Theme.of(context).colorScheme.onSurface,
-                    ),
-                    onPressed: () => setState(
-                        () => _planView = _lastPlanView = !_planView),
-                    tooltip: l10n.translate('floor_plan'),
-                    style: IconButton.styleFrom(
-                      backgroundColor: _planView
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.surfaceContainerHighest,
-                    ),
                   ),
-                  const SizedBox(width: 8),
+                );
+              });
+              final viewSwitch = SegmentedButton<TablePickerView>(
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: TablePickerView.grid,
+                    icon: const Icon(Icons.grid_view),
+                    tooltip: l10n.translate('switch_to_grid_view'),
+                  ),
+                  ButtonSegment(
+                    value: TablePickerView.list,
+                    icon: const Icon(Icons.view_list),
+                    tooltip: l10n.translate('switch_to_list_view'),
+                  ),
+                  if (plans.isNotEmpty)
+                    ButtonSegment(
+                      value: TablePickerView.plan,
+                      icon: const Icon(Icons.map_outlined),
+                      label: Text(l10n.translate('floor_plan')),
+                    ),
                 ],
-                IconButton(
-                  icon: Icon(
-                    _isGridView ? Icons.view_list : Icons.grid_view,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      _isGridView = !_isGridView;
-                      _planView = _lastPlanView = false;
-                    });
-                  },
-                  tooltip: _isGridView ? l10n.translate('switch_to_list_view') : l10n.translate('switch_to_grid_view'),
-                  style: IconButton.styleFrom(
-                    backgroundColor: isDark
-                        ? Theme.of(context).colorScheme.surfaceContainerHighest
-                        : Theme.of(context).colorScheme.surfaceContainerHighest,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
+                selected: {view},
+                onSelectionChanged: (v) => _setView(v.first),
+              );
+              // The filters never push the row wider than the screen: they
+              // shrink to fit instead.
+              Widget fit(Widget w) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: w,
+                  );
 
-            // Content
-            Expanded(
-              child: _planView &&
-                      (ref.watch(floorPlansProvider).valueOrNull?.isNotEmpty ??
-                          false)
+              if (wide) {
+                return Row(children: [
+                  Expanded(child: areaTabs),
+                  const SizedBox(width: 12),
+                  SizedBox(width: 220, child: search),
+                  const SizedBox(width: 12),
+                  status,
+                  waiter,
+                  const SizedBox(width: 12),
+                  viewSwitch,
+                ]);
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [
+                    Expanded(child: areaTabs),
+                    const SizedBox(width: 12),
+                    fit(viewSwitch),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: search),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      flex: 2,
+                      child: fit(Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [status, waiter],
+                      )),
+                    ),
+                  ]),
+                ],
+              );
+            }),
+          ),
+
+          // ── The floor itself: everything that is left.
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: view == TablePickerView.plan
                   ? FloorPlanView(
                       initialAreaId: _selectedAreaId,
-                      matches: (t) => tableMatchesFilters(
-                        t,
-                        searchQuery: _searchQuery,
-                        filterOption: _filterOption,
-                        selectedWaiterId: _selectedWaiterId,
-                        waiterByOrder:
-                            ref.watch(orderWaiterIdsProvider).valueOrNull ??
-                                const <int, int>{},
-                      ),
+                      onAreaChanged: (id) => _selectedAreaId = id,
+                      matches: matches,
                       onSelect: (t) => _handleTableSelection(context, ref, t,
                           transferMode: _transferMode),
                     )
                   : _AvailableTablesTab(
-                isGridView: _isGridView,
-                searchQuery: _searchQuery,
-                filterOption: _filterOption,
-                selectedAreaId: _selectedAreaId,
-                selectedWaiterId: _selectedWaiterId,
-                transferMode: _transferMode,
+                      isGridView: view == TablePickerView.grid,
+                      searchQuery: _searchQuery,
+                      filterOption: _filterOption,
+                      selectedAreaId: _selectedAreaId,
+                      selectedWaiterId: _selectedWaiterId,
+                      transferMode: _transferMode,
                     ),
             ),
-          ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A small rounded label with an icon, tinted with [color].
+class _Pill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _Pill({required this.icon, required this.label, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 6),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The areas as tabs, each with how many of its tables are taken.
+class _AreaTabs extends StatelessWidget {
+  final List<db.Area> areas;
+  final List<db.AreaTable> tables;
+  final int? selected;
+  final ValueChanged<int?> onSelect;
+
+  const _AreaTabs({
+    required this.areas,
+    required this.tables,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    if (areas.isEmpty) return const SizedBox.shrink();
+
+    Widget tab(int? id, String name, Iterable<db.AreaTable> own) {
+      final busy = own.where((t) => t.orderId != null).length;
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text('$name  $busy/${own.length}'),
+          selected: selected == id,
+          showCheckmark: false,
+          labelStyle: TextStyle(
+            fontWeight: selected == id ? FontWeight.w800 : FontWeight.w500,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          onSelected: (_) => onSelect(id),
         ),
+      );
+    }
+
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          tab(null, l10n.translate('all'), tables),
+          for (final a in areas)
+            tab(a.id, a.name, tables.where((t) => t.areaId == a.id)),
+        ],
       ),
     );
   }
@@ -578,60 +568,40 @@ class _AvailableTablesTab extends ConsumerWidget {
     final tablesAsync = ref.watch(areaTablesProvider);
     final waiterByOrder =
         ref.watch(orderWaiterIdsProvider).valueOrNull ?? const <int, int>{};
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
 
     return tablesAsync.when(
       data: (tables) {
-        // Apply filters
-        var filteredTables = tables.where((table) {
-          // Search filter - when searching, show all areas
-          if (searchQuery.isNotEmpty) {
-            final matchesSearch = table.name.toLowerCase().contains(searchQuery);
-            if (!matchesSearch) return false;
-          } else {
-            // Area filter - only when not searching
-            if (selectedAreaId != null && table.areaId != selectedAreaId) {
-              return false;
-            }
-          }
-
-          // Order status filter
-          final hasOrder = table.orderId != null;
-          if (filterOption == 'withOrder' && !hasOrder) return false;
-          if (filterOption == 'withoutOrder' && hasOrder) return false;
-
-          // Waiter filter. An empty table has no waiter, so it cannot match a
-          // named one — filtering by waiter is asking "where is Amina", not
-          // "which tables might she take".
-          if (selectedWaiterId != null) {
-            final orderId = table.orderId;
-            if (orderId == null) return false;
-            if (waiterByOrder[orderId] != selectedWaiterId) return false;
-          }
-
-          return true;
-        }).toList();
+        final filteredTables = [
+          for (final t in tables)
+            // Area filter only when not searching: a search spans the floor.
+            if ((searchQuery.isNotEmpty ||
+                    selectedAreaId == null ||
+                    t.areaId == selectedAreaId) &&
+                tableMatchesFilters(
+                  t,
+                  searchQuery: searchQuery,
+                  filterOption: filterOption,
+                  selectedWaiterId: selectedWaiterId,
+                  waiterByOrder: waiterByOrder,
+                ))
+              t
+        ];
 
         if (filteredTables.isEmpty) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(
-                  Icons.search_off,
-                  size: 64,
-                  color: isDark ? Theme.of(context).colorScheme.onSurfaceVariant : Theme.of(context).colorScheme.outline,
-                ),
+                Icon(Icons.search_off, size: 64, color: scheme.outline),
                 const SizedBox(height: 16),
                 Text(
                   searchQuery.isNotEmpty
                       ? l10n.translate('no_tables_match_search')
                       : l10n.translate('no_tables_available'),
-                  style: TextStyle(
-                    fontSize: 16,
-                    color: isDark ? Theme.of(context).colorScheme.outline : Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                  style:
+                      TextStyle(fontSize: 16, color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -640,55 +610,40 @@ class _AvailableTablesTab extends ConsumerWidget {
 
         if (isGridView) {
           return GridView.builder(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(2),
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 180,
-              childAspectRatio: 1.25,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
+              maxCrossAxisExtent: 210,
+              childAspectRatio: 1.2,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 12,
             ),
             itemCount: filteredTables.length,
-            itemBuilder: (context, index) {
-              final table = filteredTables[index];
-              return _TableCard(
-                table: table,
-                isDark: isDark,
-                transferMode: transferMode,
-              );
-            },
-          );
-        } else {
-          return ListView.builder(
-            padding: const EdgeInsets.all(4),
-            itemCount: filteredTables.length,
-            itemBuilder: (context, index) {
-              final table = filteredTables[index];
-              return _TableListItem(
-                table: table,
-                isDark: isDark,
-                transferMode: transferMode,
-              );
-            },
+            itemBuilder: (context, index) => _TableCard(
+              table: filteredTables[index],
+              transferMode: transferMode,
+            ),
           );
         }
-      },
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, stack) {
-        final l10n = AppLocalizations.of(context)!;
-        return Center(
-          child: Text(
-            '${l10n.translate('error_loading_tables')}: $error',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.error,
-            ),
+        return ListView.builder(
+          padding: const EdgeInsets.all(2),
+          itemCount: filteredTables.length,
+          itemBuilder: (context, index) => _TableListItem(
+            table: filteredTables[index],
+            transferMode: transferMode,
           ),
         );
       },
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (error, stack) => Center(
+        child: Text(
+          '${l10n.translate('error_loading_tables')}: $error',
+          style: TextStyle(color: scheme.error),
+        ),
+      ),
     );
   }
 }
 
-// Table Card Widget for Grid View
 /// The name of the waiter on [table], or null when nobody is.
 ///
 /// Read through the order rather than the table: `area_tables` only holds an
@@ -710,119 +665,142 @@ String? _waiterNameForTable(WidgetRef ref, db.AreaTable table) {
   return null;
 }
 
+/// A table in the grid: its name big enough to read from across the counter,
+/// free (green) or taken (orange), and on a taken one what is still owed and
+/// who is serving it. The table the open order sits on is ringed.
 class _TableCard extends ConsumerWidget {
   final db.AreaTable table;
-  final bool isDark;
-
   final bool transferMode;
 
-  const _TableCard({
-    required this.table,
-    required this.isDark,
-    required this.transferMode,
-  });
+  const _TableCard({required this.table, required this.transferMode});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hasOrder = table.orderId != null;
     final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
     final currency = ref.watch(currencyFormatterProvider);
-    final due = ref.watch(unpaidTablesProvider).valueOrNull?.byTableId[table.id];
+    final due =
+        ref.watch(unpaidTablesProvider).valueOrNull?.byTableId[table.id];
+    final current =
+        ref.watch(orderProvider.select((o) => o.tableId)) == table.id;
+    final waiterName = _waiterNameForTable(ref, table);
+    final MaterialColor hue = hasOrder ? Colors.orange : Colors.green;
+    final ink = AppTheme.tintOn(context, hue);
+    // In transfer mode only a free table can take the order.
+    final dimmed = transferMode && hasOrder;
 
-    return InkWell(
-      onTap: () async {
-        await _handleTableSelection(context, ref, table,
-            transferMode: transferMode);
-      },
-      onLongPress: hasOrder ? () async {
-        await _handleTableLongPress(context, ref, table);
-      } : null,
-      borderRadius: BorderRadius.circular(12),
-      child: Card(
-        color: hasOrder
-            ? (isDark ? Colors.orange[900]!.withOpacity(0.3) : Colors.orange[50])
-            : (isDark ? Colors.green[900]!.withOpacity(0.3) : Colors.green[50]),
-        elevation: isDark ? 4 : 2,
+    return Opacity(
+      opacity: dimmed ? 0.45 : 1,
+      child: Material(
+        color: AppTheme.tintFill(context, hue),
         shape: RoundedRectangleBorder(
+          borderRadius: AppTheme.brMd,
           side: BorderSide(
-            color: hasOrder
-                ? (isDark ? Colors.orange[700]! : Colors.orange[200]!)
-                : (isDark ? Colors.green[700]! : Colors.green[200]!),
-            width: 1.5,
+            color: current ? scheme.primary : AppTheme.tintBorder(context, hue),
+            width: current ? 3 : 1.5,
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(2),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.table_restaurant,
-                color: hasOrder
-                    ? (isDark ? Colors.orange[400] : Colors.orange[700])
-                    : (isDark ? Colors.green[400] : Colors.green[700]),
-                size: 36,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                table.name,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              if (_waiterNameForTable(ref, table) case final waiterName?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Text(
-                    waiterName,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: isDark
-                          ? Colors.orange[300]
-                          : Colors.orange[800],
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _handleTableSelection(context, ref, table,
+              transferMode: transferMode),
+          onLongPress: hasOrder
+              ? () => _handleTableLongPress(context, ref, table)
+              : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        table.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          color: scheme.onSurface,
+                        ),
+                      ),
                     ),
-                    textAlign: TextAlign.center,
+                    Icon(Icons.person_outline, size: 16, color: ink),
+                    Text('${table.capacity}',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: ink)),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Icon(Icons.circle, size: 9, color: hue),
+                    const SizedBox(width: 5),
+                    Text(
+                      hasOrder
+                          ? l10n.translate('occupied')
+                          : l10n.translate('free'),
+                      style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: ink),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                if (due != null) ...[
+                  // What is still owed, in the card's own colour so it reads
+                  // at a glance from across the counter.
+                  Text(
+                    currency.format(due.due),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              const SizedBox(height: 2),
-              if (due == null)
-                Text(
-                  '${l10n.translate('capacity')}: ${table.capacity}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: isDark ? Theme.of(context).colorScheme.outline : Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else ...[
-                // What is still owed, in the card's own colour so it reads at
-                // a glance from across the counter.
-                Text(
-                  currency.format(due.due),
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: isDark ? Colors.orange[300] : Colors.orange[900],
-                  ),
-                ),
-                // Only worth the line when something HAS been collected —
-                // otherwise every occupied table would carry a redundant
-                // "paid 0".
-                if (due.paid > 0.005)
-                  Text(
-                    '${l10n.translate('paid')} ${currency.format(due.paid)}',
                     style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.green[300] : Colors.green[800],
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: ink,
                     ),
                   ),
+                  // Only worth the line when something HAS been collected —
+                  // otherwise every occupied table would carry a redundant
+                  // "paid 0".
+                  if (due.paid > 0.005)
+                    Text(
+                      '${l10n.translate('paid')} ${currency.format(due.paid)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.tintOn(context, Colors.green),
+                      ),
+                    ),
+                ] else if (hasOrder)
+                  Text(
+                    l10n.translate('has_active_order'),
+                    style: TextStyle(fontSize: 12, color: ink),
+                  ),
+                if (waiterName != null)
+                  Row(
+                    children: [
+                      Icon(Icons.badge_outlined, size: 13, color: ink),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          waiterName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: ink),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -830,68 +808,51 @@ class _TableCard extends ConsumerWidget {
   }
 }
 
-// Table List Item Widget for List View
+/// A table in the list view: one row, same facts as the grid card.
 class _TableListItem extends ConsumerWidget {
   final db.AreaTable table;
-  final bool isDark;
-
   final bool transferMode;
 
-  const _TableListItem({
-    required this.table,
-    required this.isDark,
-    required this.transferMode,
-  });
+  const _TableListItem({required this.table, required this.transferMode});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final hasOrder = table.orderId != null;
     final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
     final currency = ref.watch(currencyFormatterProvider);
-    final due = ref.watch(unpaidTablesProvider).valueOrNull?.byTableId[table.id];
+    final due =
+        ref.watch(unpaidTablesProvider).valueOrNull?.byTableId[table.id];
+    final current =
+        ref.watch(orderProvider.select((o) => o.tableId)) == table.id;
+    final MaterialColor hue = hasOrder ? Colors.orange : Colors.green;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      elevation: isDark ? 2 : 1,
-      color: isDark
-          ? Theme.of(context).colorScheme.surfaceContainerHighest
-          : Colors.white,
+      elevation: 0,
+      color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: AppTheme.brMd,
         side: BorderSide(
-          color: hasOrder
-              ? (isDark ? Colors.orange[700]!.withOpacity(0.5) : Colors.orange[200]!)
-              : (isDark ? Colors.green[700]!.withOpacity(0.5) : Colors.green[200]!),
-          width: 1,
+          color: current ? scheme.primary : AppTheme.tintBorder(context, hue),
+          width: current ? 2.5 : 1,
         ),
       ),
       child: ListTile(
-        onTap: () async {
-          await _handleTableSelection(context, ref, table,
-              transferMode: transferMode);
-        },
-        onLongPress: hasOrder ? () async {
-          await _handleTableLongPress(context, ref, table);
-        } : null,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        onTap: () => _handleTableSelection(context, ref, table,
+            transferMode: transferMode),
+        onLongPress: hasOrder
+            ? () => _handleTableLongPress(context, ref, table)
+            : null,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         leading: CircleAvatar(
-          backgroundColor: hasOrder
-              ? (isDark ? Colors.orange[900]!.withOpacity(0.5) : Colors.orange[100])
-              : (isDark ? Colors.green[900]!.withOpacity(0.5) : Colors.green[100]),
-          child: Icon(
-            Icons.table_restaurant,
-            color: hasOrder
-                ? (isDark ? Colors.orange[400] : Colors.orange[700])
-                : (isDark ? Colors.green[400] : Colors.green[700]),
-          ),
+          backgroundColor: AppTheme.tintFill(context, hue),
+          child: Icon(Icons.table_restaurant,
+              color: AppTheme.tintOn(context, hue)),
         ),
         title: Text(
           table.name,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 16,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
         ),
         subtitle: Text(
           [
@@ -904,25 +865,21 @@ class _TableListItem extends ConsumerWidget {
             if (_waiterNameForTable(ref, table) case final w?)
               '${l10n.translate('waiter')}: $w',
           ].join(' • '),
-          style: TextStyle(
-            fontSize: 13,
-            color: isDark ? Theme.of(context).colorScheme.outline : Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
         ),
         trailing: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
-            color: hasOrder
-                ? (isDark ? Colors.orange[700] : Colors.orange[600])
-                : (isDark ? Colors.green[700] : Colors.green[600]),
+            color: AppTheme.tintFill(context, hue),
+            border: Border.all(color: AppTheme.tintBorder(context, hue)),
             borderRadius: BorderRadius.circular(16),
           ),
           child: Text(
             hasOrder ? l10n.translate('occupied') : l10n.translate('free'),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.tintOn(context, hue),
             ),
           ),
         ),
@@ -1160,7 +1117,7 @@ Future<void> _handleClearTable(BuildContext context, WidgetRef ref, db.AreaTable
     }
   }
 
-/// Paid against still-owed across every occupied table.
+/// Paid against still-owed across every occupied table, in the top bar.
 ///
 /// Its own widget so it rebuilds on the stream without dragging the whole
 /// dialog with it, and so it can simply not be there while the first figures
@@ -1187,47 +1144,41 @@ class _FloorTotalsBar extends ConsumerWidget {
     final owed = seated.fold(0.0, (s, e) => s + e.due);
     final scheme = Theme.of(context).colorScheme;
 
-    Widget figure(String label, String value, Color color) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                  fontSize: 11, color: scheme.onSurfaceVariant),
-            ),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: color,
+    Widget figure(String label, String value, Color color) => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label,
+                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+              Text(
+                value,
+                style: TextStyle(
+                    fontSize: 16, fontWeight: FontWeight.w800, color: color),
               ),
-            ),
-          ],
+            ],
+          ),
         );
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: scheme.outlineVariant),
-      ),
-      child: Row(
-        children: [
-          figure(
-            '${l10n.translate('occupied')} (${seated.length})',
-            currency.format(value),
-            scheme.onSurface,
-          ),
-          const SizedBox(width: 22),
-          figure(l10n.translate('paid'), currency.format(paid),
-              Colors.green.shade700),
-          const Spacer(),
-          figure(l10n.translate('pending_payment'), currency.format(owed),
-              Colors.orange.shade800),
-        ],
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            figure(
+              '${l10n.translate('occupied')} (${seated.length})',
+              currency.format(value),
+              scheme.onSurface,
+            ),
+            figure(l10n.translate('paid'), currency.format(paid),
+                AppTheme.tintOn(context, Colors.green)),
+            figure(l10n.translate('pending_payment'), currency.format(owed),
+                AppTheme.tintOn(context, Colors.orange)),
+          ],
+        ),
       ),
     );
   }

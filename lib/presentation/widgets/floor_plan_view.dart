@@ -10,6 +10,7 @@ import '../../domain/models/floor_plan.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/order_provider.dart';
 import '../../utils/app_localizations.dart';
+import '../../utils/currency_formatter.dart';
 
 /// The table picker's plan view: the back office's floor plan, drawn
 /// read-only, with the till's own table states laid over it.
@@ -22,6 +23,10 @@ class FloorPlanView extends ConsumerStatefulWidget {
   /// The area chosen in the picker, if any: opens on its plan.
   final int? initialAreaId;
 
+  /// Told when the cashier switches area on the plan, so the grid opens on
+  /// the same one.
+  final ValueChanged<int>? onAreaChanged;
+
   /// Whether a table passes the picker's search / status / waiter filters.
   /// Tables that do not are dimmed, not hidden: the plan keeps its shape.
   final bool Function(db.AreaTable table) matches;
@@ -33,6 +38,7 @@ class FloorPlanView extends ConsumerStatefulWidget {
   const FloorPlanView({
     super.key,
     required this.initialAreaId,
+    this.onAreaChanged,
     required this.matches,
     required this.onSelect,
   });
@@ -57,6 +63,11 @@ class _FloorPlanViewState extends ConsumerState<FloorPlanView> {
         widget.initialAreaId != null) {
       _areaId = widget.initialAreaId;
     }
+  }
+
+  void _pick(int areaId) {
+    setState(() => _areaId = areaId);
+    widget.onAreaChanged?.call(areaId);
   }
 
   @override
@@ -87,28 +98,38 @@ class _FloorPlanViewState extends ConsumerState<FloorPlanView> {
         ? l10n.translate('floor_none')
         : l10n.translate('floor_n').replaceAll('{0}', '$floor');
 
+    final scheme = Theme.of(context).colorScheme;
+
+    // One row: the floors (when there are several), then the areas drawn on
+    // the chosen floor. Everything under it is the plan.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (floors.length > 1)
+        if (floors.length > 1 || onFloor.length > 1)
           _ChipRow(children: [
-            for (final f in floors)
-              ChoiceChip(
-                avatar: const Icon(Icons.layers_outlined, size: 18),
-                label: Text(floorLabel(f)),
-                selected: f == current.floor,
-                onSelected: (_) => setState(() =>
-                    _areaId = plans.firstWhere((p) => p.floor == f).areaId),
-              ),
-          ]),
-        if (onFloor.length > 1)
-          _ChipRow(children: [
-            for (final p in onFloor)
-              ChoiceChip(
-                label: Text(p.areaName),
-                selected: p.areaId == current.areaId,
-                onSelected: (_) => setState(() => _areaId = p.areaId),
-              ),
+            if (floors.length > 1) ...[
+              for (final f in floors)
+                ChoiceChip(
+                  avatar: const Icon(Icons.layers_outlined, size: 18),
+                  label: Text(floorLabel(f)),
+                  selected: f == current.floor,
+                  showCheckmark: false,
+                  onSelected: (_) =>
+                      _pick(plans.firstWhere((p) => p.floor == f).areaId),
+                ),
+              if (onFloor.length > 1)
+                VerticalDivider(
+                    width: 16, indent: 8, endIndent: 8,
+                    color: scheme.outlineVariant),
+            ],
+            if (onFloor.length > 1)
+              for (final p in onFloor)
+                ChoiceChip(
+                  label: Text(p.areaName),
+                  selected: p.areaId == current.areaId,
+                  showCheckmark: false,
+                  onSelected: (_) => _pick(p.areaId),
+                ),
           ]),
         Expanded(
           child: Row(
@@ -116,18 +137,22 @@ class _FloorPlanViewState extends ConsumerState<FloorPlanView> {
             children: [
               Expanded(
                 child: current.hasDrawing
-                    ? _PlanCanvas(
-                        plan: current,
-                        tables: tables,
-                        matches: widget.matches,
-                        onSelect: widget.onSelect,
+                    ? _ZoomablePlan(
+                        // A new area starts un-zoomed.
+                        key: ValueKey(current.areaId),
+                        child: _PlanCanvas(
+                          plan: current,
+                          tables: tables,
+                          matches: widget.matches,
+                          onSelect: widget.onSelect,
+                        ),
                       )
                     : _Empty(text: l10n.translate('floor_plan_area_empty')),
               ),
               if (current.unplacedTableIds.isNotEmpty) ...[
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 180,
+                  width: 170,
                   child: _UnplacedList(
                     ids: current.unplacedTableIds,
                     tables: tables,
@@ -141,6 +166,172 @@ class _FloorPlanViewState extends ConsumerState<FloorPlanView> {
         ),
       ],
     );
+  }
+}
+
+/// Zoom into a dense plan and move around it.
+///
+/// Fingers pinch and drag, a mouse wheel zooms; and because many till
+/// screens take one touch at a time, + / − / fit buttons are always there.
+/// Once zoomed in, dragging the plan with one finger (or the mouse) moves
+/// it. A tap on a table still picks the table.
+class _ZoomablePlan extends StatefulWidget {
+  final Widget child;
+  const _ZoomablePlan({super.key, required this.child});
+
+  @override
+  State<_ZoomablePlan> createState() => _ZoomablePlanState();
+}
+
+class _ZoomablePlanState extends State<_ZoomablePlan>
+    with SingleTickerProviderStateMixin {
+  static const double _minScale = 1;
+  static const double _maxScale = 4;
+  static const double _step = 1.5;
+
+  final _controller = TransformationController();
+  late final AnimationController _animation = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  Animation<Matrix4>? _tween;
+  Size _viewport = Size.zero;
+
+  double get _scale => _controller.value.getMaxScaleOnAxis();
+
+  @override
+  void initState() {
+    super.initState();
+    // Rebuild for the buttons' enabled state as the scale changes.
+    _controller.addListener(() => setState(() {}));
+    _animation.addListener(() {
+      if (_tween != null) _controller.value = _tween!.value;
+    });
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(Matrix4 target) {
+    _tween = Matrix4Tween(begin: _controller.value, end: target).animate(
+        CurvedAnimation(parent: _animation, curve: Curves.easeOutCubic));
+    _animation.forward(from: 0);
+  }
+
+  /// Zoom by [factor] around the middle of the view, keeping the plan
+  /// covering the view (no empty margin dragged into sight).
+  void _zoomBy(double factor) {
+    final size = _viewport;
+    if (size.isEmpty) return;
+    final m = _controller.value;
+    final s = _scale;
+    final next = (s * factor).clamp(_minScale, _maxScale);
+    if (next <= _minScale + 0.001) {
+      _animateTo(Matrix4.identity());
+      return;
+    }
+    final tx = m.getTranslation().x, ty = m.getTranslation().y;
+    final cx = size.width / 2, cy = size.height / 2;
+    // The plan point under the centre stays under the centre.
+    final px = (cx - tx) / s, py = (cy - ty) / s;
+    final nx = (cx - px * next).clamp(size.width * (1 - next), 0.0);
+    final ny = (cy - py * next).clamp(size.height * (1 - next), 0.0);
+    _animateTo(Matrix4.identity()
+      ..translateByDouble(nx, ny, 0, 1)
+      ..scaleByDouble(next, next, 1, 1));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final scale = _scale;
+    final zoomed = scale > _minScale + 0.01;
+
+    Widget button(IconData icon, String tip, VoidCallback? onTap) =>
+        IconButton(
+          icon: Icon(icon),
+          tooltip: tip,
+          onPressed: onTap,
+          iconSize: 26,
+          // Finger-sized: these are the only zoom a single-touch screen has.
+          constraints: const BoxConstraints.tightFor(width: 52, height: 52),
+        );
+
+    return LayoutBuilder(builder: (context, constraints) {
+      _viewport = constraints.biggest;
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              transformationController: _controller,
+              minScale: _minScale,
+              maxScale: _maxScale,
+              // Moving only makes sense once zoomed; at 1x the plan already
+              // fills the view.
+              panEnabled: zoomed,
+              onInteractionStart: (_) => _animation.stop(),
+              child: widget.child,
+            ),
+          ),
+          PositionedDirectional(
+            end: 10,
+            bottom: 10,
+            child: Material(
+              color: scheme.surfaceContainerHigh,
+              elevation: 3,
+              borderRadius: AppTheme.brMd,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  button(Icons.add, l10n.translate('floor_plan_zoom_in'),
+                      scale < _maxScale - 0.01 ? () => _zoomBy(_step) : null),
+                  Divider(height: 1, color: scheme.outlineVariant),
+                  button(Icons.remove, l10n.translate('floor_plan_zoom_out'),
+                      zoomed ? () => _zoomBy(1 / _step) : null),
+                  Divider(height: 1, color: scheme.outlineVariant),
+                  button(Icons.fit_screen, l10n.translate('floor_plan_fit'),
+                      zoomed ? () => _animateTo(Matrix4.identity()) : null),
+                ],
+              ),
+            ),
+          ),
+          if (zoomed)
+            PositionedDirectional(
+              start: 10,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: scheme.inverseSurface.withValues(alpha: 0.8),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.open_with,
+                          size: 16, color: scheme.onInverseSurface),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${(scale * 100).round()}%  ·  ${l10n.translate('floor_plan_drag_hint')}',
+                        style: TextStyle(
+                            fontSize: 12, color: scheme.onInverseSurface),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    });
   }
 }
 
@@ -215,6 +406,9 @@ class _PlanCanvas extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final currentTableId = ref.watch(orderProvider.select((o) => o.tableId));
+    final dueByTable =
+        ref.watch(unpaidTablesProvider).valueOrNull?.byTableId ?? const {};
+    final currency = ref.watch(currencyFormatterProvider);
 
     // Decor and tables share one z order: higher z is drawn on top.
     final items = <({int z, bool table, Object item})>[
@@ -269,6 +463,11 @@ class _PlanCanvas extends ConsumerWidget {
                       local: tables[(e.item as PlanTable).tableId],
                       current: currentTableId ==
                           (e.item as PlanTable).tableId,
+                      due: switch (
+                          dueByTable[(e.item as PlanTable).tableId]) {
+                        final d? when d.due > 0.005 => currency.format(d.due),
+                        _ => null,
+                      },
                       matches: matches,
                       onSelect: onSelect,
                     ),
@@ -345,6 +544,9 @@ class _PlanTableShape extends StatelessWidget {
   final PlanTable plan;
   final db.AreaTable? local;
   final bool current;
+
+  /// What is still owed on the table, formatted; null when nothing is.
+  final String? due;
   final bool Function(db.AreaTable) matches;
   final void Function(db.AreaTable) onSelect;
 
@@ -352,6 +554,7 @@ class _PlanTableShape extends StatelessWidget {
     required this.plan,
     required this.local,
     required this.current,
+    this.due,
     required this.matches,
     required this.onSelect,
   });
@@ -399,7 +602,15 @@ class _PlanTableShape extends StatelessWidget {
                       style: TextStyle(
                           fontWeight: FontWeight.w800, color: ink, fontSize: 16),
                     ),
-                    if ((table?.capacity ?? plan.capacity) case final cap?)
+                    if (due != null)
+                      Text(
+                        due!,
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: ink),
+                      )
+                    else if ((table?.capacity ?? plan.capacity) case final cap?)
                       Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.person_outline, size: 11, color: ink),
                         Text('$cap',

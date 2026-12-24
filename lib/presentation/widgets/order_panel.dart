@@ -1,18 +1,23 @@
 import 'cancelled_items_dialog.dart'
     show CancelledItemRows, CancelledSummaryRow;
+import '../../services/remote_screen.dart' show lineEditorRouteSettings;
 import 'exchange_settle_dialog.dart' show ExchangeBanner;
 import 'order_reference_dialog.dart';
 import 'sales_channel_picker.dart';
 import 'order_tag_widgets.dart' show OrderTagChips;
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' as drift;
 import '../../providers/staff_id_provider.dart' show activeStaffLockProvider;
+import '../../services/line_price_override.dart';
+import 'cart_lock_ui.dart';
 import 'staff_lock.dart' show denyOrOfferSwitch;
 import '../../providers/order_provider.dart';
 import '../../providers/held_orders_provider.dart';
+import '../../domain/models/a_suivre.dart';
 import '../../domain/models/order_course.dart';
 import '../../domain/models/order_models.dart';
 import '../../utils/currency_formatter.dart';
@@ -29,7 +34,6 @@ import 'product_modification_dialog.dart' show ProductModificationDialog;
 import 'unpaid_orders_dialog.dart';
 import '../../utils/button_styles.dart';
 import '../../utils/order_permissions.dart';
-import '../../utils/zero_price_tva.dart';
 import './adaptive_text_field.dart';
 import '../../core/theme/app_theme.dart';
 import 'order_note_dialog.dart';
@@ -48,6 +52,11 @@ class OrderPanel extends ConsumerWidget {
     // canEditWaiterOrder. Checked before the granular permission because it
     // gates the whole order, not this one line.
     if (!canEditWaiterOrder(ref)) return false;
+    // With the cart lock on, a removal is decided (and offered for approval)
+    // by the notifier — see runCartChange.
+    if (permission == Permissions.ordersItemRemove && cartLockOn(ref)) {
+      return true;
+    }
     return ref.read(permissionServiceProvider).hasPermission(permission);
   }
 
@@ -74,7 +83,11 @@ class OrderPanel extends ConsumerWidget {
     if (isAdding && !perm.hasPermission(Permissions.ordersItemAdd)) {
       return false;
     }
-    if (isRemoving && !perm.hasPermission(Permissions.ordersItemRemove)) {
+    // With the cart lock on, the notifier decides removals and offers the
+    // approval — see runCartChange.
+    if (isRemoving &&
+        !cartLockOn(ref) &&
+        !perm.hasPermission(Permissions.ordersItemRemove)) {
       return false;
     }
     return true;
@@ -245,8 +258,13 @@ class OrderPanel extends ConsumerWidget {
   /// The trash/clear button. Only empties the in-memory working panel; the
   /// persisted order (if any) is left intact. Order deletion lives in the
   /// dedicated orders-management screen.
+  ///
+  /// Goes through [OrderNotifier.discardCart]: what was never saved is
+  /// recorded, and with the cart lock on it needs approval (unless it is the
+  /// line just tapped, inside the undo window).
   Future<void> _handleClear(BuildContext context, WidgetRef ref) async {
-    ref.read(orderProvider.notifier).clearOrder();
+    await runCartChange(
+        context, ref, () => ref.read(orderProvider.notifier).discardCart());
   }
 
   /// Opens the [UnpaidOrdersDialog] so the cashier can pick an existing
@@ -261,8 +279,8 @@ class OrderPanel extends ConsumerWidget {
     if (orderId == null || !context.mounted) return;
     final repo = ref.read(orderRepositoryProvider);
     final order = await repo.getOrderById(orderId);
-    if (order == null) return;
-    ref.read(orderProvider.notifier).loadOrder(order);
+    if (order == null || !context.mounted) return;
+    switchCartToOrder(context, ref, order);
   }
 
   void _showItemOptions(
@@ -277,6 +295,8 @@ class OrderPanel extends ConsumerWidget {
     }
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
+      // Edits this line by its position: the owner's phone waits meanwhile.
+      routeSettings: lineEditorRouteSettings,
       builder: (context) =>
           ProductModificationDialog(product: item, isEditMode: true),
     );
@@ -295,28 +315,11 @@ class OrderPanel extends ConsumerWidget {
 
       // A new price on an open-price line changes the TVA inside it. The line
       // no longer knows its catalogue price, so ask the catalogue.
-      double? newTva;
-      final zeroPriceRate = ref.read(settingsProvider).zeroPriceTvaRate;
-      if (priceOverride != null && priceOverride >= 0 && zeroPriceRate > 0) {
-        final db = ref.read(databaseProvider);
-        final catalogue = item.variantId != null
-            ? await (db.select(db.productVariants)
-                    ..where((v) => v.id.equals(item.variantId!)))
-                  .getSingleOrNull()
-                  .then((v) => v == null ? null : (v.price, v.tvaAmount))
-            : await (db.select(db.products)
-                    ..where((p) => p.id.equals(item.productId)))
-                  .getSingleOrNull()
-                  .then((p) => p == null ? null : (p.finalPrice, p.tvaAmount));
-        if (catalogue != null) {
-          newTva = lineUnitTva(
-            catalogPrice: catalogue.$1,
-            catalogTva: catalogue.$2,
-            unitPrice: priceOverride,
-            zeroPriceRate: zeroPriceRate,
-          );
-        }
-      }
+      final newTva = priceOverride == null
+          ? null
+          : await overrideUnitTva(
+              ref.read(databaseProvider), item, priceOverride,
+              zeroPriceRate: ref.read(settingsProvider).zeroPriceTvaRate);
 
       // Update the item with new modifications
       final updatedItem = item.copyWith(
@@ -349,7 +352,9 @@ class OrderPanel extends ConsumerWidget {
             );
       }
 
-      ref.read(orderProvider.notifier).updateItem(index, updatedItem);
+      if (!context.mounted) return;
+      await runCartChange(context, ref,
+          () => ref.read(orderProvider.notifier).updateItem(index, updatedItem));
     }
   }
 
@@ -1048,34 +1053,60 @@ class OrderPanel extends ConsumerWidget {
                   ) // LayoutBuilder
                 : Builder(
                     builder: (context) {
-                      final layout = orderPanelRowOrder(currentOrder.items);
-                      final ordered = layout.ordered;
-                      final showSeparator = layout.showSeparator;
-                      final separatorAt = layout.separatorAt;
+                      // À suivre groups the lines by round, with a header per
+                      // round; otherwise the panel splits new from already
+                      // sent. Rows are `int` (an order line), a header, or the
+                      // sent separator.
+                      final followMode = ref.watch(settingsProvider
+                          .select((s) => s.aSuivreEnabled && !s.coursesEnabled));
+                      final activeRound = followMode
+                          ? ref.watch(activeFollowRoundProvider)
+                          : 0;
+                      final rows = <Object>[];
+                      if (followMode) {
+                        for (final r in followPanelRows(currentOrder.items,
+                            active: activeRound)) {
+                          rows.add(switch (r) {
+                            FollowLineRow(:final index) => index,
+                            FollowRoundHeader() => r,
+                          });
+                        }
+                      } else {
+                        final layout = orderPanelRowOrder(currentOrder.items);
+                        rows.addAll(layout.ordered);
+                        if (layout.showSeparator) {
+                          rows.insert(layout.separatorAt, const _SentMarker());
+                        }
+                      }
                       final cancelledAsRows = ref.watch(settingsProvider
                           .select((s) => s.showCancelledItemsAsRows));
-                      final liveRows =
-                          currentOrder.items.length + (showSeparator ? 1 : 0);
+                      final liveRows = rows.length;
 
-                      return ListView.builder(
+                      final list = ListView.builder(
                         padding: const EdgeInsets.all(2),
+                        // A short list must still overscroll, or there is
+                        // nothing to pull a new à suivre open with.
+                        physics: followMode
+                            ? const AlwaysScrollableScrollPhysics()
+                            : null,
                         itemCount: liveRows + (cancelledAsRows ? 1 : 0),
                         itemBuilder: (context, index) {
                           if (index == liveRows) {
                             return CancelledItemRows(order: currentOrder);
                           }
-                          if (showSeparator && index == separatorAt) {
+                          final row = rows[index];
+                          if (row is _SentMarker) {
                             return _SentToKitchenSeparator(
                               label: l10n.translate('already_sent_to_kitchen'),
                             );
                           }
-                          final pos = showSeparator && index > separatorAt
-                              ? index - 1
-                              : index;
+                          if (row is FollowRoundHeader) {
+                            return _FollowRoundHeaderTile(header: row);
+                          }
                           // Index into currentOrder.items — removeItem,
                           // _showItemOptions and _CourseChip all address the order
                           // by it, so it must stay the REAL position, not the row.
-                          final invertedIndex = ordered[pos];
+                          final invertedIndex = row as int;
                           final item = currentOrder.items[invertedIndex];
                           final isPaid = item.ticketId != null;
                           final isHeld = item.state == 'ONHOLD';
@@ -1106,6 +1137,20 @@ class OrderPanel extends ConsumerWidget {
                                       await _confirmCancelWholeOrder(
                                         context,
                                         ref,
+                                      );
+                                      return false;
+                                    }
+                                    // Lock on: removed here, through the
+                                    // approval if needed. False either way —
+                                    // the rebuild drops the tile once it is
+                                    // gone, and a refused one must stay.
+                                    if (cartLockOn(ref)) {
+                                      await runCartChange(
+                                        context,
+                                        ref,
+                                        () => ref
+                                            .read(orderProvider.notifier)
+                                            .removeItem(invertedIndex),
                                       );
                                       return false;
                                     }
@@ -1210,12 +1255,18 @@ class OrderPanel extends ConsumerWidget {
                                             ]
                                             // À suivre takes the course chip's
                                             // place: a shop runs one or the
-                                            // other.
-                                            else if (ref
-                                                    .watch(settingsProvider)
-                                                    .aSuivreEnabled &&
-                                                !isPaid) ...[
-                                              _FollowChip(
+                                            // other. Only once the order HAS
+                                            // rounds — before the first pull
+                                            // there is nowhere to move a line.
+                                            else if (followMode &&
+                                                !isPaid &&
+                                                (item.toFollow ||
+                                                    activeRound > 0 ||
+                                                    highestFollowRound(
+                                                            currentOrder
+                                                                .items) >
+                                                        0)) ...[
+                                              _FollowRoundBadge(
                                                 item: item,
                                                 index: invertedIndex,
                                               ),
@@ -1901,6 +1952,9 @@ class OrderPanel extends ConsumerWidget {
                           );
                         },
                       );
+                      return followMode
+                          ? _FollowPullToOpen(child: list)
+                          : list;
                     },
                   ),
           ),
@@ -2095,7 +2149,7 @@ class OrderPanel extends ConsumerWidget {
       text: formatQty(item.quantity),
     );
 
-    void trySubmit() {
+    Future<void> trySubmit() async {
       final qty = double.tryParse(controller.text.replaceAll(',', '.'));
       if (qty == null || qty <= 0) return;
       final rounded = double.parse(qty.toStringAsFixed(3));
@@ -2103,12 +2157,14 @@ class OrderPanel extends ConsumerWidget {
         _showPermissionDenied(context, ref);
         return;
       }
-      ref.read(orderProvider.notifier).updateItemQuantity(index, rounded);
-      Navigator.pop(context);
+      final done = await runCartChange(context, ref,
+          () => ref.read(orderProvider.notifier).updateItemQuantity(index, rounded));
+      if (done && context.mounted) Navigator.pop(context);
     }
 
     showDialog(
       context: context,
+      routeSettings: lineEditorRouteSettings,
       builder: (context) => AlertDialog(
         title: const Text('Enter Quantity'),
         content: AdaptiveKeyboardTextField(
@@ -2150,6 +2206,7 @@ class OrderPanel extends ConsumerWidget {
 
     showDialog(
       context: context,
+      routeSettings: lineEditorRouteSettings,
       builder: (context) => AlertDialog(
         title: Row(
           children: [
@@ -2301,72 +2358,455 @@ class _SentToKitchenSeparator extends StatelessWidget {
   }
 }
 
-/// "À suivre" toggle on an order line, in the course chip's place.
+/// Where the "already sent" separator sits in the non-à-suivre row list.
+class _SentMarker {
+  const _SentMarker();
+}
+
+/// Pull the order list down — like reloading a page — to open the next
+/// "à suivre" round. Lines rung up afterwards go into it.
 ///
-/// Only a line not yet saved can be switched: once the order went to the
-/// kitchen, the line either waits for its Suite (shown, locked) or was sent
-/// to be made — and changing that is a Suite or a cancellation, not a tap.
-class _FollowChip extends ConsumerWidget {
+/// Works with the till's clamping scroll (overscroll notifications) and with
+/// bouncing physics (negative offsets) alike, and with a mouse as well as a
+/// finger: some tills have no touchscreen.
+class _FollowPullToOpen extends ConsumerStatefulWidget {
+  final Widget child;
+  const _FollowPullToOpen({required this.child});
+
+  @override
+  ConsumerState<_FollowPullToOpen> createState() => _FollowPullToOpenState();
+}
+
+class _FollowPullToOpenState extends ConsumerState<_FollowPullToOpen> {
+  /// How far past the top the list has been pulled, in logical pixels.
+  double _pull = 0;
+  bool _dragging = false;
+
+  static const double _threshold = 70;
+  static const double _maxShown = 56;
+
+  int? _nextRound() {
+    final settings = ref.read(settingsProvider);
+    return nextFollowRoundToOpen(
+      ref.read(orderProvider).items,
+      active: ref.read(activeFollowRoundProvider),
+      max: settings.aSuivreMaxRounds,
+    );
+  }
+
+  void _open() {
+    final l10n = AppLocalizations.of(context)!;
+    final next = _nextRound();
+    if (next == null) {
+      SnackBarHelper.showToast(
+        l10n
+            .translate('a_suivre_max_reached')
+            .replaceAll('{0}', '${ref.read(settingsProvider).aSuivreMaxRounds}'),
+        kind: ToastKind.warning,
+      );
+      return;
+    }
+    ref.read(activeFollowRoundProvider.notifier).state = next;
+  }
+
+  bool _onScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    final atTop = n.metrics.pixels <= n.metrics.minScrollExtent;
+    if (n is ScrollStartNotification) {
+      _dragging = n.dragDetails != null;
+      if (_pull != 0) setState(() => _pull = 0);
+    } else if (n is OverscrollNotification) {
+      if (_dragging && n.dragDetails != null && n.overscroll < 0 && atTop) {
+        setState(() => _pull += -n.overscroll);
+      }
+    } else if (n is ScrollUpdateNotification) {
+      if (_dragging && n.dragDetails != null) {
+        if (n.metrics.pixels < n.metrics.minScrollExtent) {
+          // Bouncing physics: the offset itself is the pull.
+          setState(() => _pull = n.metrics.minScrollExtent - n.metrics.pixels);
+        } else if ((n.scrollDelta ?? 0) > 0 && _pull > 0) {
+          // Finger going back up: give the pull back.
+          setState(() => _pull = math.max(0, _pull - n.scrollDelta!));
+        }
+      }
+    } else if (n is ScrollEndNotification) {
+      if (_dragging && _pull >= _threshold) _open();
+      _dragging = false;
+      if (_pull != 0) setState(() => _pull = 0);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final items = ref.watch(orderProvider.select((o) => o.items));
+    final active = ref.watch(activeFollowRoundProvider);
+    final hasRounds = active > 0 || highestFollowRound(items) > 0;
+    final next = _pull > 0 ? _nextRound() : null;
+    final armed = _pull >= _threshold;
+    final shown = math.min(_pull * 0.6, _maxShown);
+
+    final String label;
+    if (_pull > 0 && next == null) {
+      label = l10n
+          .translate('a_suivre_max_reached')
+          .replaceAll('{0}', '${ref.read(settingsProvider).aSuivreMaxRounds}');
+    } else if (_pull > 0) {
+      label = l10n
+          .translate(armed ? 'a_suivre_release_to_open' : 'a_suivre_pull_to_open')
+          .replaceAll('{0}', '$next');
+    } else {
+      label = '';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Until the first round exists, a one-line hint is the only way a
+        // cashier learns the gesture is there.
+        if (!hasRounds && _pull == 0 && items.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.keyboard_double_arrow_down,
+                    size: 12, color: scheme.outline),
+                const SizedBox(width: 4),
+                Text(
+                  l10n.translate('a_suivre_pull_hint'),
+                  style: TextStyle(fontSize: 10, color: scheme.outline),
+                ),
+              ],
+            ),
+          ),
+        AnimatedContainer(
+          duration:
+              _dragging ? Duration.zero : const Duration(milliseconds: 180),
+          height: shown,
+          alignment: Alignment.center,
+          clipBehavior: Clip.hardEdge,
+          decoration: const BoxDecoration(),
+          child: _pull <= 0
+              ? null
+              : AnimatedContainer(
+                  duration: const Duration(milliseconds: 120),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: next == null
+                        ? scheme.errorContainer
+                        : armed
+                            ? Colors.deepPurple
+                            : AppTheme.tintFill(context, Colors.deepPurple),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        next == null
+                            ? Icons.block
+                            : (armed
+                                ? Icons.add_circle
+                                : Icons.arrow_downward),
+                        size: 16,
+                        color: next == null
+                            ? scheme.onErrorContainer
+                            : armed
+                                ? Colors.white
+                                : AppTheme.tintOn(context, Colors.deepPurple),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: next == null
+                                ? scheme.onErrorContainer
+                                : armed
+                                    ? Colors.white
+                                    : AppTheme.tintOn(
+                                        context, Colors.deepPurple),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.stylus,
+                  PointerDeviceKind.invertedStylus,
+                },
+              ),
+              child: widget.child,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The separator above one à-suivre round in the order panel.
+///
+/// Tapping it makes it the round new lines go into (a released round cannot
+/// take new lines: its Suite already went). An empty round the cashier just
+/// opened can be closed again with its ×.
+class _FollowRoundHeaderTile extends ConsumerWidget {
+  final FollowRoundHeader header;
+  const _FollowRoundHeaderTile({required this.header});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final round = header.round;
+    final now = round == 0;
+    final released = header.released;
+    final active = header.active;
+
+    final MaterialColor hue =
+        now ? Colors.blueGrey : (released ? Colors.green : Colors.deepPurple);
+    final ink = active ? Colors.white : AppTheme.tintOn(context, hue);
+    final fill = active ? hue : AppTheme.tintFill(context, hue);
+    final line = AppTheme.tintBorder(context, hue);
+
+    final title = now
+        ? l10n.translate('a_suivre_now')
+        : l10n.translate('a_suivre_n').replaceAll('{0}', '$round');
+
+    final selectable = !released;
+    void select() =>
+        ref.read(activeFollowRoundProvider.notifier).state = round;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, thickness: 1.5, color: line)),
+          const SizedBox(width: 6),
+          Material(
+            color: fill,
+            shape: StadiumBorder(side: BorderSide(color: line)),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              onTap: selectable && !active ? select : null,
+              child: ConstrainedBox(
+                // A finger-sized target: switching rounds mid-order is common.
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        now
+                            ? Icons.bolt
+                            : (released
+                                ? Icons.play_circle
+                                : Icons.pause_circle),
+                        size: 18,
+                        color: ink,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        title.toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: ink,
+                        ),
+                      ),
+                      if (released) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          '· ${l10n.translate('a_suivre_round_sent')}',
+                          style: TextStyle(fontSize: 11, color: ink),
+                        ),
+                      ],
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? Colors.white.withValues(alpha: 0.25)
+                              : scheme.surface.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${header.lineCount}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                      if (active && !now && header.lineCount == 0) ...[
+                        const SizedBox(width: 2),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: l10n.translate('a_suivre_close_round'),
+                          icon: Icon(Icons.close, size: 16, color: ink),
+                          onPressed: () => ref
+                              .read(activeFollowRoundProvider.notifier)
+                              .state = 0,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Divider(height: 1, thickness: 1.5, color: line)),
+        ],
+      ),
+    );
+  }
+}
+
+/// The round a line is in, in the course chip's place. An unsaved line can
+/// be moved to another round from it (a dessert rung into the mains by
+/// mistake); a saved one shows its round, locked — moving food the kitchen
+/// already has is a Suite or a cancellation, not a tap.
+class _FollowRoundBadge extends ConsumerWidget {
   final OrderItem item;
   final int index;
 
-  const _FollowChip({required this.item, required this.index});
+  const _FollowRoundBadge({required this.item, required this.index});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final scheme = Theme.of(context).colorScheme;
     final editable = item.id == null;
+    final round = item.followRound;
     final released = item.toFollow && item.followReleasedAt != null;
-    final marked = item.toFollow && !released;
-    final color = marked ? Colors.deepPurple : scheme.onSurfaceVariant;
+    final waiting = item.toFollow && !released;
+    final MaterialColor hue = released
+        ? Colors.green
+        : (waiting ? Colors.deepPurple : Colors.blueGrey);
 
-    final chip = Container(
+    final badge = Container(
       // Same generous target as the course chip, for the same reason.
-      width: 52,
+      width: 44,
       constraints: const BoxConstraints(minHeight: 44),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: marked
-            ? Colors.deepPurple.withValues(alpha: 0.12)
-            : Colors.transparent,
+        color: round > 0 ? AppTheme.tintFill(context, hue) : Colors.transparent,
         borderRadius: AppTheme.brSm,
         border: Border.all(
-          color: marked
-              ? Colors.deepPurple.withValues(alpha: 0.5)
+          color: round > 0
+              ? AppTheme.tintBorder(context, hue)
               : scheme.outlineVariant,
         ),
       ),
-      child: Icon(
-        released
-            ? Icons.play_circle
-            : (marked ? Icons.pause_circle : Icons.pause_circle_outline),
-        size: 24,
-        color: released ? Colors.green[700] : color,
-      ),
+      child: round == 0
+          ? Icon(Icons.bolt, size: 20, color: scheme.onSurfaceVariant)
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  released ? Icons.play_circle : Icons.pause_circle,
+                  size: 16,
+                  color: AppTheme.tintOn(context, hue),
+                ),
+                Text(
+                  '$round',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.tintOn(context, hue),
+                  ),
+                ),
+              ],
+            ),
     );
+
+    final tooltip = round == 0
+        ? l10n.translate('a_suivre_now')
+        : '${l10n.translate('a_suivre_n').replaceAll('{0}', '$round')}'
+            '${released ? ' · ${l10n.translate('a_suivre_round_sent')}' : ''}';
+
+    if (!editable) {
+      return SizedBox(
+        height: double.infinity,
+        child: Tooltip(message: tooltip, child: badge),
+      );
+    }
+
+    final items = ref.watch(orderProvider.select((o) => o.items));
+    final active = ref.watch(activeFollowRoundProvider);
+    final max = ref.watch(settingsProvider.select((s) => s.aSuivreMaxRounds));
+    final top = math.max(highestFollowRound(items), active);
+    final canOpen = top < max;
+    // Rounds a line can still go into: not one whose Suite already went.
+    final targets = [
+      for (var r = 0; r <= top; r++)
+        if (r == 0 || !followRoundReleased(items, r)) r
+    ];
 
     return SizedBox(
       height: double.infinity,
-      child: Tooltip(
-        message: released
-            ? l10n.translate('a_suivre_released')
-            : (marked
-                ? l10n.translate('a_suivre')
-                : l10n.translate('a_suivre_mark')),
-        child: InkWell(
-          borderRadius: AppTheme.brSm,
-          onTap: editable
-              ? () => ref.read(orderProvider.notifier).updateItem(
-                    index,
-                    item.copyWith(toFollow: !item.toFollow),
-                  )
-              : null,
-          child: Opacity(
-            opacity: editable || item.toFollow ? 1 : 0.4,
-            child: chip,
-          ),
-        ),
+      child: PopupMenuButton<int>(
+        tooltip: tooltip,
+        routeSettings: lineEditorRouteSettings,
+        padding: EdgeInsets.zero,
+        onSelected: (r) {
+          // -1 = a new round, opened and made the active one.
+          final target = r == -1 ? top + 1 : r;
+          if (r == -1) {
+            ref.read(activeFollowRoundProvider.notifier).state = target;
+          }
+          ref
+              .read(orderProvider.notifier)
+              .updateItem(index, item.copyWith(followRound: target));
+        },
+        itemBuilder: (_) => [
+          for (final r in targets)
+            CheckedPopupMenuItem<int>(
+              value: r,
+              checked: r == round,
+              child: Text(r == 0
+                  ? l10n.translate('a_suivre_now')
+                  : l10n.translate('a_suivre_n').replaceAll('{0}', '$r')),
+            ),
+          if (canOpen) ...[
+            const PopupMenuDivider(),
+            PopupMenuItem<int>(
+              value: -1,
+              child: Row(
+                children: [
+                  const Icon(Icons.add, size: 18),
+                  const SizedBox(width: 8),
+                  Text(l10n
+                      .translate('a_suivre_n')
+                      .replaceAll('{0}', '${top + 1}')),
+                ],
+              ),
+            ),
+          ],
+        ],
+        child: badge,
       ),
     );
   }
@@ -2391,6 +2831,7 @@ class _CourseChip extends ConsumerWidget {
       height: double.infinity,
       child: PopupMenuButton<int>(
         tooltip: l10n.translate('set_course'),
+        routeSettings: lineEditorRouteSettings,
         padding: EdgeInsets.zero,
         // 0 is the "no course" entry: null cannot be a PopupMenuItem value and
         // still be told apart from a dismissed menu.

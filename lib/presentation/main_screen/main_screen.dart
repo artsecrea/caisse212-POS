@@ -1,4 +1,7 @@
 import 'dart:async';
+import '../widgets/cart_lock_ui.dart';
+import '../../services/remote_cart_service.dart';
+import '../../services/remote_line_builder.dart' show RemoteCartError;
 import '../widgets/order_reference_dialog.dart';
 import '../widgets/sales_channel_picker.dart';
 import '../widgets/staff_lock.dart';
@@ -18,6 +21,7 @@ import '../../providers/database_providers.dart';
 import '../../providers/order_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/kitchen_timing.dart' show completeKitchenForTicket;
+import '../../domain/models/a_suivre.dart';
 import '../../domain/models/app_settings.dart';
 import '../../domain/models/external_order_models.dart';
 import '../../services/follow_service.dart';
@@ -100,12 +104,22 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   /// again the moment the rows are acknowledged.
   bool _serialConflictShowing = false;
 
+  /// Where the owner's remote `validate_order` finds this screen's Validate.
+  /// Kept so dispose can unregister without touching `ref`.
+  late final StateController<RemoteValidate?> _remoteValidateSlot;
+
   @override
   void initState() {
     super.initState();
     _initializeBarcodeScanner();
     _requestSearchFocus();
     _startAutoCloseTimer();
+    _remoteValidateSlot = ref.read(remoteValidateHandlerProvider.notifier);
+    // After the first frame: initState runs while the tree is building, and
+    // Riverpod refuses a provider change then (the error page after login).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _remoteValidateSlot.state = _remoteValidate;
+    });
   }
 
   void _requestSearchFocus() {
@@ -223,8 +237,10 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           if (confirm != true) return;
         }
 
-        // Load the order
-        ref.read(orderProvider.notifier).loadOrder(order);
+        // Load the order. With the cart lock on, unsaved work on the cart is
+        // parked on the held list rather than dropped.
+        if (!mounted) return;
+        switchCartToOrder(context, ref, order);
       } else {
         if (mounted) {
           SnackBarHelper.showWarningSnackBar(
@@ -482,9 +498,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     _autoCloseTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) return;
 
-      // No day-rollover close here: a Z is never closed by the clock while
-      // the till is in use. It stays open past midnight until someone closes
-      // it.
+      // No day-rollover close here. The only clock close is the admin's
+      // opt-in one (zClockCloseEnabled), run by ZClockCloseWatcher; by
+      // default a Z stays open past midnight until someone closes it.
       if (ref.read(settingsProvider).disableSessionAutoClose) return;
       final rules = ref.read(sessionRulesProvider);
       if (rules.maxEndHour == null && rules.maxSessionDurationMinutes == null) {
@@ -574,6 +590,14 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
   @override
   void dispose() {
+    // Only if still ours: a new main screen may already have registered.
+    // Deferred for the same reason as in initState: dispose can run while
+    // the tree is building.
+    final slot = _remoteValidateSlot;
+    final mine = _remoteValidate;
+    Future.microtask(() {
+      if (slot.state == mine) slot.state = null;
+    });
     _autoCloseTimer?.cancel();
     _barcodeSubscription?.cancel();
     _focusNode.dispose();
@@ -1227,7 +1251,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     // Blank (or unparseable) clears the fee rather than storing 0 — the two
     // states carry different meanings all the way to the server.
     final raw = feeController.text.trim().replaceAll(',', '.');
-    notifier.setDeliveryFee(raw.isEmpty ? null : double.tryParse(raw));
+    if (!context.mounted) return;
+    await runCartChange(context, ref,
+        () => notifier.setDeliveryFee(raw.isEmpty ? null : double.tryParse(raw)));
   }
 
   /// Money as the cashier would type it: drop a trailing `.00` so reopening
@@ -1531,8 +1557,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                   }
 
                   if (action == 'addItems') {
-                    if (existingOrder != null) {
-                      ref.read(orderProvider.notifier).loadOrder(existingOrder);
+                    if (existingOrder != null && context.mounted) {
+                      switchCartToOrder(context, ref, existingOrder);
                     }
                     return;
                   }
@@ -1556,7 +1582,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                         return; // cart preserved, no table attached
                       }
                     }
-                    ref.read(orderProvider.notifier).loadOrder(existingOrder);
+                    if (!context.mounted) return;
+                    switchCartToOrder(context, ref, existingOrder);
                   } else {
                     // Empty table — preserve the cashier's current cart and
                     // just attach the table. setTable() clears items, so we
@@ -1703,8 +1730,11 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         case 'discount':
           // In "identify to work" mode the button stays: tapping it offers
           // to switch to someone who may give a discount.
+          // With the cart lock on, anyone may open it: applying the discount
+          // asks for a pos:cart:discount holder's approval (runCartChange).
           shouldShow = settings.showDiscountButton &&
                        (permissionService.hasPermission(Permissions.manualDiscount) ||
+                        settings.cartLockEnabled ||
                         ref.watch(activeStaffLockProvider) != null);
           if (shouldShow) {
             button = _buildActionButton(
@@ -1716,8 +1746,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
               onPressed: currentOrder.hasPaidItems
                   ? null
                   : () async {
-                      if (!await requestPermissionOrSwitch(
-                          context, ref, Permissions.manualDiscount)) {
+                      if (!settings.cartLockEnabled &&
+                          !await requestPermissionOrSwitch(
+                              context, ref, Permissions.manualDiscount)) {
                         return;
                       }
                       if (!context.mounted) return;
@@ -1738,11 +1769,20 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                           currentNote: currentOrder.discountReason,
                         ),
                       );
-                      if (result != null) {
+                      if (result != null && context.mounted) {
                         final percentage = result['percentage'] as double? ?? 0.0;
                         final reason = result['note'] as String?;
-                        ref.read(orderProvider.notifier).setDiscountPercentage(percentage);
-                        ref.read(orderProvider.notifier).setDiscountReason(reason);
+                        // Recorded, and refused without approval when the
+                        // cart lock is on and the person lacks the right.
+                        final applied = await runCartChange(
+                            context,
+                            ref,
+                            () => ref
+                                .read(orderProvider.notifier)
+                                .setDiscountPercentage(percentage));
+                        if (applied) {
+                          ref.read(orderProvider.notifier).setDiscountReason(reason);
+                        }
                       }
                     },
             );
@@ -2080,12 +2120,19 @@ class _MainScreenState extends ConsumerState<MainScreen> {
           // while a saved line of this order is still waiting.
           shouldShow = settings.aSuivreEnabled && settings.showSuiteButton;
           if (shouldShow) {
-            final waiting = currentOrder.orderId != null &&
-                currentOrder.items
-                    .any((i) => i.id != null && i.awaitingSuite);
+            // The round this Suite fires: one Suite per round, lowest first.
+            final nextRound = currentOrder.orderId == null
+                ? null
+                : nextSuiteRound(currentOrder.items);
+            final waiting = nextRound != null;
+            final moreRounds = waiting &&
+                currentOrder.items.any((i) =>
+                    i.awaitingSuite && i.followRound != nextRound);
             button = _buildActionButton(
               icon: Icons.play_circle_outline,
-              label: l10n.translate('suite'),
+              label: waiting && (moreRounds || nextRound > 1)
+                  ? '${l10n.translate('suite')} $nextRound'
+                  : l10n.translate('suite'),
               color: waiting ? Colors.deepPurple : null,
               onPressed: waiting
                   ? () => _runFollow(context, ref, l10n, suite: true)
@@ -2180,11 +2227,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                     ? null
                     : () async {
                     if (_isSavingOrder) return;
-                    final orderRepo = ref.read(orderRepositoryProvider);
                     final currentUser = ref.read(currentUserProvider);
-                    final settings = ref.read(settingsProvider);
-                    // Printing now goes through _firePostSavePrints, which
-                    // reads the service itself.
 
                     if (currentUser == null) return;
                     final session = ref.read(currentSessionProvider);
@@ -2207,54 +2250,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
 
                     setState(() => _isSavingOrder = true);
                     try {
-                      int orderId;
-                      if (currentOrder.isSaved()) {
-                        _logger.error("order updated");
-                        // Lines stay the waiter's; the header is the cashier's.
-                        await orderRepo.updateOrder(currentOrder,
-                            headerOnly: !canEditWaiterOrder(ref));
-                        orderId = currentOrder.orderId!;
-                      } else {
-                        _logger.error("new order created with ${currentOrder.items.length} items");
-                        orderId = await orderRepo.saveOrder(
-                          currentOrder,
-                          currentUser.id,
-                          status: settings.defaultOrderStatus,
-                          sessionId: session.id,
-                        );
-
-                        if (currentOrder.tableId != null) {
-                          await orderRepo.setTableOrderId(currentOrder.tableId!, orderId);
-                        }
-                      }
-
-                      // The order is committed and durable at this point, so
-                      // the till is free. Clearing HERE — before the prints —
-                      // is the whole point: printing used to be awaited first,
-                      // which left the cart on screen for the duration of the
-                      // order slip plus every KDS station ticket.
-                      ref.read(orderProvider.notifier).clearOrder();
-                      lockTillAfterOrder(ref);
-
-                      // Prints are detached and self-serialising: PrintingService
-                      // queues them behind anything a waiter is already printing.
-                      // Failures are logged there and cannot lose kitchen work —
-                      // items are only marked printed on a confirmed success, so
-                      // KdsPrintMode.modificationsOnly re-sends them next time.
-                      final reloadedOrder = await orderRepo.getOrderById(orderId);
-
-                      if (reloadedOrder != null) {
-                        unawaited(_firePostSavePrints(reloadedOrder));
-                      } else {
-                        _logger.error('Failed to reload order after save - orderId: $orderId');
-                      }
-
-                      // NOTE: no autoSyncOrder here. OrderRepository.saveOrder /
-                      // updateOrder already push this order (detached), and the
-                      // isSynced=false sweep is the backstop either way — this
-                      // call was a second, awaited copy of the same two HTTP
-                      // round-trips.
-
+                      await _saveAndRelease(currentOrder, currentUser.id,
+                          session.id,
+                          headerOnly: !canEditWaiterOrder(ref));
                     } catch (e) {
                       if (context.mounted) {
                         SnackBarHelper.showErrorSnackBar(
@@ -2937,6 +2935,89 @@ class _MainScreenState extends ConsumerState<MainScreen> {
     }
   }
 
+  /// What Validate does once the order passes its rules: save (or update)
+  /// it, free the till, then fire the order and kitchen tickets. Shared by the
+  /// button and the owner's remote `validate_order`, so the two cannot drift.
+  Future<void> _saveAndRelease(
+    CurrentOrder currentOrder,
+    int userId,
+    int sessionId, {
+    required bool headerOnly,
+  }) async {
+    final orderRepo = ref.read(orderRepositoryProvider);
+    final settings = ref.read(settingsProvider);
+    int orderId;
+    if (currentOrder.isSaved()) {
+      _logger.error("order updated");
+      // Lines stay the waiter's; the header is the cashier's.
+      await orderRepo.updateOrder(currentOrder, headerOnly: headerOnly);
+      orderId = currentOrder.orderId!;
+    } else {
+      _logger.error("new order created with ${currentOrder.items.length} items");
+      orderId = await orderRepo.saveOrder(
+        currentOrder,
+        userId,
+        status: settings.defaultOrderStatus,
+        sessionId: sessionId,
+      );
+
+      if (currentOrder.tableId != null) {
+        await orderRepo.setTableOrderId(currentOrder.tableId!, orderId);
+      }
+    }
+
+    // The order is committed and durable at this point, so the till is free.
+    // Clearing HERE — before the prints — is the whole point: printing used to
+    // be awaited first, which left the cart on screen for the duration of the
+    // order slip plus every KDS station ticket.
+    ref.read(orderProvider.notifier).clearOrder();
+    lockTillAfterOrder(ref);
+
+    // Prints are detached and self-serialising: PrintingService queues them
+    // behind anything a waiter is already printing. Failures are logged there
+    // and cannot lose kitchen work — items are only marked printed on a
+    // confirmed success, so KdsPrintMode.modificationsOnly re-sends them next
+    // time.
+    final reloadedOrder = await orderRepo.getOrderById(orderId);
+    if (reloadedOrder != null) {
+      unawaited(_firePostSavePrints(reloadedOrder));
+    } else {
+      _logger.error('Failed to reload order after save - orderId: $orderId');
+    }
+
+    // NOTE: no autoSyncOrder here. OrderRepository.saveOrder / updateOrder
+    // already push this order (detached), and the isSynced=false sweep is the
+    // backstop either way.
+  }
+
+  /// The owner's remote `validate_order` (RemoteCartService has already
+  /// checked the screen, the session and the order rules): Validate, minus
+  /// every question. The sender is the owner, so their edit is not narrowed
+  /// to the header of a waiter's order.
+  Future<RemoteCartError?> _remoteValidate() async {
+    if (!mounted) {
+      return const RemoteCartError('NO_CART', 'the order screen is not open on the till');
+    }
+    if (_isSavingOrder) {
+      return const RemoteCartError('BUSY', 'the till is already saving this order');
+    }
+    final user = ref.read(currentUserProvider);
+    final session = ref.read(currentSessionProvider);
+    if (user == null || session == null) {
+      return const RemoteCartError('INVALID', 'no open session on the till');
+    }
+    setState(() => _isSavingOrder = true);
+    try {
+      await _saveAndRelease(ref.read(orderProvider), user.id, session.id,
+          headerOnly: false);
+      return null;
+    } catch (e) {
+      return RemoteCartError('INVALID', 'the order could not be saved: $e');
+    } finally {
+      if (mounted) setState(() => _isSavingOrder = false);
+    }
+  }
+
   /// Walk the cashier through any rule violations by **directly opening the
   /// matching sub-dialog** (table / waiter / customer / address) — no
   /// intermediate "missing required field" alert. After each pick we
@@ -3036,7 +3117,8 @@ class _MainScreenState extends ConsumerState<MainScreen> {
         );
         if (confirmed != true) return false;
       }
-      ref.read(orderProvider.notifier).loadOrder(existingOrder);
+      if (!mounted) return false;
+      switchCartToOrder(context, ref, existingOrder);
     } else {
       final hasItems = ref.read(orderProvider).items.isNotEmpty;
       if (hasItems) {

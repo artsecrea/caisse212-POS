@@ -197,7 +197,7 @@ Future<void> _closeServerOrphans(WidgetRef ref, _Planned planned) async {
             'zCloseMode': ZService.closeForced,
             'zClosedAt': now,
           },
-        });
+        }).timeout(const Duration(seconds: 5));
       } catch (e) {
         // Next login tries again; the server's own sweep covers stale Zs.
         Logger.instance.warning('Z: could not close orphan session $code: $e');

@@ -1,3 +1,4 @@
+import 'cart_void_summary.dart';
 import 'package:drift/drift.dart';
 
 import '../data/database/app_database.dart';
@@ -38,9 +39,14 @@ class CashReportSections {
     this.bySource = const SourceSummary(),
     this.byWaiter = const WaiterSummary(),
     this.expenses = ExpenseSummary.empty,
+    this.cartVoids = CartVoidSummary.empty,
   });
 
   final GeneralSummary general;
+
+  /// Money taken off carts before they were saved, and off totals by
+  /// discounts and prices (`cart_voids`). Shown, never subtracted.
+  final CartVoidSummary cartVoids;
 
   /// Expenses paid out of the drawer in the period: the total sits in [cash]
   /// (it moves the expected figure), the split prints in its own band.
@@ -936,6 +942,7 @@ class CashReportBuilder {
       byWaiter: WaiterSummary.of(
           orderById, netByOrder, await _waiterNames(orderById.values)),
       expenses: expenses,
+      cartVoids: await CartVoidSummary.forSessions(_db, sessionIds),
     );
   }
 
@@ -1098,6 +1105,7 @@ class CashReportBuilder {
       live: await _liveStatuses(),
       removedItems: removedItems,
       expenses: expenses,
+      cartVoids: await CartVoidSummary.forSessions(_db, sessionIds),
     );
   }
 

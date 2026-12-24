@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate' show Isolate;
 import 'dart:math' as math;
+
+import 'package:loggecrea/loggecrea.dart';
+
+import 'windows_printer_queues.dart';
 
 /// Machine, network and printer checks for the super admin screen.
 ///
@@ -47,6 +52,16 @@ $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $os = Get-CimInstance Win32_OperatingSystem
 $tz = Get-TimeZone
+$wmi = @{}; Get-CimInstance Win32_Printer | ForEach-Object { $wmi[$_.Name] = $_ }
+$tcp = @{}; Get-PrinterPort | Where-Object { $_.PrinterHostAddress } | ForEach-Object { $tcp[$_.Name] = $_ }
+$usb = @{}
+Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f803a8c2}' | ForEach-Object {
+  $dp = Get-ItemProperty "$($_.PSPath)\#\Device Parameters"
+  if ($dp.'Base Name' -and $dp.'Port Number') {
+    $ctl = Get-ItemProperty "$($_.PSPath)\#\Control"
+    $usb[('{0}{1:D3}' -f $dp.'Base Name', [int]$dp.'Port Number')] = ($ctl.Linked -eq 1)
+  }
+}
 $r = [ordered]@{
   os = "$($os.Caption) $($os.Version)"
   bootTime = if ($os.LastBootUpTime) { $os.LastBootUpTime.ToUniversalTime().ToString('o') } else { $null }
@@ -63,7 +78,10 @@ $r = [ordered]@{
   disks = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object {
     [ordered]@{ name = $_.DeviceID; free = [int64]$_.FreeSpace; size = [int64]$_.Size } })
   printers = @(Get-Printer | ForEach-Object {
-    [ordered]@{ name = $_.Name; status = [int64]$_.PrinterStatus; port = "$($_.PortName)"; jobs = [int]$_.JobCount; driver = "$($_.DriverName)" } })
+    $w = $wmi[$_.Name]; $t = $tcp[$_.PortName]
+    $u = if ($usb.ContainsKey($_.PortName)) { $usb[$_.PortName] } else { $null }
+    [ordered]@{ name = $_.Name; status = [int64]$_.PrinterStatus; port = "$($_.PortName)"; jobs = [int]$_.JobCount; driver = "$($_.DriverName)"
+      workOffline = [bool]$w.WorkOffline; host = "$($t.PrinterHostAddress)"; hostPort = [int]$t.PortNumber; usbPresent = $u } })
 }
 $r | ConvertTo-Json -Depth 4 -Compress
 ''';
@@ -109,17 +127,82 @@ $r | ConvertTo-Json -Depth 4 -Compress
         for (final d in maps(j['disks']))
           DiskInfo('${d['name']}', _int(d['free']), _int(d['size'])),
       ],
-      printers: [
-        for (final p in maps(j['printers']))
+      printers: _osPrintersFromJson(j['printers']),
+    );
+  }
+
+  static List<OsPrinter> _osPrintersFromJson(Object? v) => [
+        for (final p in v is List ? v.whereType<Map>() : (v is Map ? [v] : const <Map>[]))
           OsPrinter(
             name: '${p['name'] ?? ''}',
             port: '${p['port'] ?? ''}',
             jobs: _int(p['jobs']),
             statusFlags: _int(p['status']),
             driver: '${p['driver'] ?? ''}',
+            workOffline: p['workOffline'] == true,
+            hostAddress: '${p['host'] ?? ''}'.trim(),
+            hostPort: _int(p['hostPort']),
+            usbPresent: p['usbPresent'] is bool ? p['usbPresent'] as bool : null,
           ),
-      ],
-    );
+      ];
+
+  static const _windowsPrinterQueuesScript = r'''
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$wmi = @{}; Get-CimInstance Win32_Printer | ForEach-Object { $wmi[$_.Name] = $_ }
+$tcp = @{}; Get-PrinterPort | Where-Object { $_.PrinterHostAddress } | ForEach-Object { $tcp[$_.Name] = $_ }
+$usb = @{}
+Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceClasses\{28d78fad-5a12-11d1-ae5b-0000f803a8c2}' | ForEach-Object {
+  $dp = Get-ItemProperty "$($_.PSPath)\#\Device Parameters"
+  if ($dp.'Base Name' -and $dp.'Port Number') {
+    $ctl = Get-ItemProperty "$($_.PSPath)\#\Control"
+    $usb[('{0}{1:D3}' -f $dp.'Base Name', [int]$dp.'Port Number')] = ($ctl.Linked -eq 1)
+  }
+}
+$r = [ordered]@{
+  spooler = "$((Get-Service Spooler).Status)"
+  printers = @(Get-Printer | ForEach-Object {
+    $w = $wmi[$_.Name]; $t = $tcp[$_.PortName]
+    $u = if ($usb.ContainsKey($_.PortName)) { $usb[$_.PortName] } else { $null }
+    [ordered]@{ name = $_.Name; status = [int64]$_.PrinterStatus; port = "$($_.PortName)"; jobs = [int]$_.JobCount; driver = "$($_.DriverName)"
+      workOffline = [bool]$w.WorkOffline; host = "$($t.PrinterHostAddress)"; hostPort = [int]$t.PortNumber; usbPresent = $u } })
+}
+$r | ConvertTo-Json -Depth 3 -Compress
+''';
+
+  /// Just the print spooler and its queues: the slice of [snapshot] the
+  /// printer settings screen polls. A few seconds instead of the full
+  /// snapshot's tens, and nothing at all on platforms without a spooler.
+  static Future<PrinterQueues> printerQueues() async {
+    if (Platform.isWindows) {
+      // Straight from winspool + the registry, on a background isolate so a
+      // hung spooler cannot freeze the screen. The script below stays as the
+      // fallback for a Windows that refuses the direct calls.
+      try {
+        final j = await Isolate.run(readWindowsPrinterQueues)
+            .timeout(const Duration(seconds: 5));
+        return PrinterQueues(
+            spoolerRunning: _serviceRunning(j['spooler']),
+            printers: _osPrintersFromJson(j['printers']));
+      } catch (e) {
+        Logger.instance.warning('Printer queues: direct read failed ($e), using PowerShell');
+      }
+      final raw = await _powershell(_windowsPrinterQueuesScript,
+          timeout: const Duration(seconds: 15));
+      try {
+        final j = jsonDecode(raw.trim().replaceFirst('﻿', ''))
+            as Map<String, dynamic>;
+        return PrinterQueues(
+            spoolerRunning: _serviceRunning(j['spooler']),
+            printers: _osPrintersFromJson(j['printers']));
+      } catch (_) {
+        return const PrinterQueues(spoolerRunning: null, printers: []);
+      }
+    }
+    if (Platform.isLinux) {
+      return PrinterQueues(spoolerRunning: null, printers: await _linuxOsPrinters());
+    }
+    return const PrinterQueues(spoolerRunning: null, printers: []);
   }
 
   static bool? _serviceRunning(Object? status) {
@@ -187,24 +270,7 @@ $r | ConvertTo-Json -Depth 4 -Compress
       if (f.length >= 3) disks.add(DiskInfo(f[0], _int(f[1]), _int(f[2])));
     }
 
-    final printers = <OsPrinter>[];
-    final lp = await _run('lpstat', ['-p']);
-    final jobs = await _run('lpstat', ['-o']);
-    for (final m in RegExp(r'^printer (\S+) (.*)$', multiLine: true).allMatches(lp)) {
-      final name = m.group(1)!;
-      final rest = m.group(2)!;
-      final count = RegExp('^${RegExp.escape(name)}-\\d+', multiLine: true)
-          .allMatches(jobs)
-          .length;
-      printers.add(OsPrinter(
-        name: name,
-        port: '',
-        jobs: count,
-        // CUPS says "disabled" for a stopped queue; treat it as offline.
-        statusFlags: rest.contains('disabled') ? OsPrinter.offline : 0,
-        driver: '',
-      ));
-    }
+    final printers = await _linuxOsPrinters();
 
     snap = snap.copyWith(
       os: pretty?.group(1) ?? Platform.operatingSystemVersion,
@@ -223,6 +289,28 @@ $r | ConvertTo-Json -Depth 4 -Compress
       printers: printers,
     );
     return snap;
+  }
+
+  static Future<List<OsPrinter>> _linuxOsPrinters() async {
+    final printers = <OsPrinter>[];
+    final lp = await _run('lpstat', ['-p']);
+    final jobs = await _run('lpstat', ['-o']);
+    for (final m in RegExp(r'^printer (\S+) (.*)$', multiLine: true).allMatches(lp)) {
+      final name = m.group(1)!;
+      final rest = m.group(2)!;
+      final count = RegExp('^${RegExp.escape(name)}-\\d+', multiLine: true)
+          .allMatches(jobs)
+          .length;
+      printers.add(OsPrinter(
+        name: name,
+        port: '',
+        jobs: count,
+        // CUPS says "disabled" for a stopped queue; treat it as offline.
+        statusFlags: rest.contains('disabled') ? OsPrinter.offline : 0,
+        driver: '',
+      ));
+    }
+    return printers;
   }
 
   // -------------------------------------------------------------------- wifi
@@ -1013,17 +1101,21 @@ ConvertTo-Json -InputObject ([ordered]@{ c = $c; n = $n }) -Depth 4 -Compress
   // ---------------------------------------------------------------- printers
 
   /// Opens the printer's raw port and asks for its real-time status
-  /// (DLE EOT 1 and 4). Nothing prints; printers that ignore the query are
+  /// (DLE EOT 1 to 4). Nothing prints; printers that ignore the query are
   /// reported as reachable with no status.
-  static Future<NetworkPrinterStatus> probeNetworkPrinter(String address) async {
+  ///
+  /// The four questions go one at a time, each waiting for its own byte: a
+  /// printer that skips one would otherwise shift every later answer onto
+  /// the wrong question.
+  static Future<NetworkPrinterStatus> probeNetworkPrinter(String address,
+      {Duration connectTimeout = const Duration(seconds: 3)}) async {
     final parts = address.split(':');
     final host = parts.first.trim();
     final port = parts.length > 1 ? int.tryParse(parts[1]) ?? printerPort : printerPort;
     final sw = Stopwatch()..start();
     Socket socket;
     try {
-      socket = await Socket.connect(host, port,
-          timeout: const Duration(seconds: 3));
+      socket = await Socket.connect(host, port, timeout: connectTimeout);
     } catch (e) {
       return NetworkPrinterStatus(
           reachable: false, latencyMs: null, error: _short(e));
@@ -1031,28 +1123,66 @@ ConvertTo-Json -InputObject ([ordered]@{ c = $c; n = $n }) -Depth 4 -Compress
     final latency = sw.elapsedMilliseconds;
     final reply = <int>[];
     final sub = socket.listen(reply.addAll, onError: (_) {}, cancelOnError: true);
+    final answers = <int, int>{};
     try {
-      socket.add(const [0x10, 0x04, 0x01, 0x10, 0x04, 0x04]);
-      await socket.flush();
-      final until = DateTime.now().add(const Duration(milliseconds: 1200));
-      while (reply.length < 2 && DateTime.now().isBefore(until)) {
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+      for (final n in const [1, 2, 3, 4]) {
+        final before = reply.length;
+        socket.add([0x10, 0x04, n]);
+        await socket.flush();
+        // The first answer may take a moment on a printer waking up.
+        final until = DateTime.now().add(Duration(milliseconds: n == 1 ? 1200 : 600));
+        while (reply.length <= before && DateTime.now().isBefore(until)) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        if (reply.length <= before) break;
+        final b = reply[reply.length - 1];
+        if (!isEscPosStatusByte(b)) break;
+        answers[n] = b;
       }
     } catch (_) {}
     await sub.cancel();
     socket.destroy();
-    if (reply.length < 2) {
-      return NetworkPrinterStatus(reachable: true, latencyMs: latency);
+    return networkStatusFromEscPos(latency, answers);
+  }
+
+  /// Every real-time status byte has bits 1 and 4 set and bits 0 and 7
+  /// clear; anything else is not an answer to DLE EOT.
+  static bool isEscPosStatusByte(int b) => b & 0x93 == 0x12;
+
+  /// Reads DLE EOT answers keyed by n (1 printer, 2 offline cause, 3 error
+  /// cause, 4 paper sensor).
+  static NetworkPrinterStatus networkStatusFromEscPos(
+      int latencyMs, Map<int, int> answers) {
+    final printer = answers[1];
+    if (printer == null) {
+      return NetworkPrinterStatus(reachable: true, latencyMs: latencyMs);
     }
-    final printer = reply[0], paper = reply[1];
+    final cause = answers[2] ?? 0, error = answers[3] ?? 0, paper = answers[4];
     return NetworkPrinterStatus(
       reachable: true,
-      latencyMs: latency,
+      latencyMs: latencyMs,
       statusKnown: true,
+      paperKnown: paper != null,
       offline: printer & 0x08 != 0,
-      paperOut: paper & 0x60 != 0,
-      paperLow: paper & 0x0C != 0,
+      coverOpen: cause & 0x04 != 0,
+      feedButton: cause & 0x08 != 0,
+      paperOut: cause & 0x20 != 0 || (paper ?? 0) & 0x60 != 0,
+      paperLow: (paper ?? 0) & 0x0C != 0,
+      cutterError: error & 0x08 != 0,
+      unrecoverableError: error & 0x20 != 0,
+      overheated: error & 0x40 != 0,
+      hasError: cause & 0x40 != 0 || error & 0x04 != 0,
     );
+  }
+
+  /// Several echoes; what came back. [count] is clamped to 1..10.
+  static Future<PingStats> pingStats(String host, {int count = 3}) async {
+    final n = count.clamp(1, 10);
+    if (!hostPattern.hasMatch(host)) return PingStats(sent: n, times: const []);
+    final out = Platform.isWindows
+        ? await _run('ping', ['-n', '$n', '-w', '1000', host])
+        : await _run('ping', ['-c', '$n', '-W', '1', '-i', '0.3', host]);
+    return PingStats(sent: n, times: parsePingTimes(out));
   }
 
   /// Prints a slip saying where the printer lives, straight over its raw
@@ -1487,17 +1617,39 @@ class OsPrinter {
       paperProblem = 64, offline = 128, notAvailable = 4096,
       userIntervention = 1048576, doorOpen = 4194304, noToner = 262144;
 
+  /// Windows' "Use printer offline". Windows sets it on its own when a USB
+  /// printer goes away, while `PrinterStatus` keeps saying Normal.
+  final bool workOffline;
+
+  /// The printer's IP when the queue prints through a Standard TCP/IP port;
+  /// empty otherwise.
+  final String hostAddress;
+  final int hostPort;
+
+  /// Whether the USB device behind a USBnnn port is plugged in and on; null
+  /// when the port is not a USB port or Windows was not asked.
+  final bool? usbPresent;
+
   const OsPrinter({
     required this.name,
     required this.port,
     required this.jobs,
     required this.statusFlags,
     required this.driver,
+    this.workOffline = false,
+    this.hostAddress = '',
+    this.hostPort = 0,
+    this.usbPresent,
   });
+
+  bool get isTcpPort => hostAddress.isNotEmpty;
 
   /// Localization keys of what is wrong; empty when the printer is fine.
   List<String> get problems => [
-        if (statusFlags & offline != 0 || statusFlags & notAvailable != 0)
+        if (usbPresent == false) 'diag_usb_unplugged',
+        if (statusFlags & offline != 0 ||
+            statusFlags & notAvailable != 0 ||
+            (workOffline && usbPresent != false))
           'diag_printer_offline',
         if (statusFlags & error != 0) 'diag_printer_error',
         if (statusFlags & paused != 0) 'diag_printer_paused',
@@ -2023,23 +2175,82 @@ while ($true) {
   }
 }
 
+/// The print spooler's state and its queues; see [DiagnosticsService.printerQueues].
+class PrinterQueues {
+  /// Null where there is no such service to ask about (Linux, mobile).
+  final bool? spoolerRunning;
+  final List<OsPrinter> printers;
+  const PrinterQueues({required this.spoolerRunning, required this.printers});
+}
+
 class NetworkPrinterStatus {
   final bool reachable;
   final int? latencyMs;
   final String? error;
+
+  /// The printer answered DLE EOT 1; the flags below mean something.
   final bool statusKnown;
+
+  /// The paper sensor (DLE EOT 4) answered.
+  final bool paperKnown;
   final bool offline;
   final bool paperOut;
   final bool paperLow;
+  final bool coverOpen;
+  final bool feedButton;
+  final bool cutterError;
+  final bool unrecoverableError;
+  final bool overheated;
+  final bool hasError;
   const NetworkPrinterStatus({
     required this.reachable,
     required this.latencyMs,
     this.error,
     this.statusKnown = false,
+    this.paperKnown = false,
     this.offline = false,
     this.paperOut = false,
     this.paperLow = false,
+    this.coverOpen = false,
+    this.feedButton = false,
+    this.cutterError = false,
+    this.unrecoverableError = false,
+    this.overheated = false,
+    this.hasError = false,
   });
+
+  /// Something on the printer stops tickets coming out.
+  bool get blocking =>
+      offline || paperOut || coverOpen || cutterError || unrecoverableError || hasError;
+}
+
+/// Localization keys of what is wrong with a network printer; empty when it
+/// answered and reported nothing wrong.
+List<String> networkPrinterProblems(NetworkPrinterStatus n) => [
+      if (!n.reachable) 'diag_printer_unreachable',
+      if (n.offline && !n.coverOpen && !n.paperOut) 'diag_printer_offline',
+      if (n.coverOpen) 'diag_door_open',
+      if (n.paperOut) 'diag_paper_out',
+      if (!n.paperOut && n.paperLow) 'diag_paper_low',
+      if (n.cutterError) 'diag_cutter_error',
+      if (n.unrecoverableError) 'diag_unrecoverable_error',
+      if (n.overheated) 'diag_head_overheated',
+      if (n.hasError && !n.cutterError && !n.unrecoverableError && !n.overheated)
+        'diag_printer_error',
+    ];
+
+/// The echoes one ping run got back.
+class PingStats {
+  final int sent;
+  final List<double> times;
+  const PingStats({required this.sent, required this.times});
+
+  int get received => times.length;
+  bool get answered => times.isNotEmpty;
+  int get lossPercent => sent == 0 ? 0 : (100 * (sent - received) / sent).round();
+  double? get avgMs =>
+      times.isEmpty ? null : times.reduce((a, b) => a + b) / times.length;
+  double? get maxMs => times.isEmpty ? null : times.reduce(math.max);
 }
 
 /// Formats a byte count for people: 12.3 GB.
