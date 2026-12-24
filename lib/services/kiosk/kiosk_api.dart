@@ -490,13 +490,17 @@ class KioskApi {
       'lines': [
         for (final i in items)
           {
+            'productId': i.productId,
+            if (i.variantId != null) 'variantId': i.variantId,
             'name': i.displayName,
             'quantity': i.quantity,
             'unitPrice': kioskMoney(i.finalPrice + i.componentTotal),
             'total': kioskMoney(i.totalPrice),
+            if (i.note != null && i.note!.trim().isNotEmpty) 'note': i.note,
             'components': [
               for (final c in i.components)
                 {
+                  'componentId': c.componentId,
                   'name': c.name,
                   'quantity': c.quantity,
                   'unitPrice': kioskMoney(c.price),
