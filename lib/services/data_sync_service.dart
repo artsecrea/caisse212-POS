@@ -976,6 +976,9 @@ class DataSyncService {
           name: component['name'],
           price: Value((component['price'] as num?)?.toDouble() ?? 0.0),
           componentGroupId: Value(component['componentGroupId']),
+          // Was never copied, so kiosks and the waiter app showed every
+          // option without its photo.
+          imageUrl: Value(component['imageUrl'] as String?),
           // Absent on older servers, where nothing was ever 86'd.
           isActive: Value(component['isActive'] as bool? ?? true),
           displayOrder: Value((component['displayOrder'] as num?)?.toInt() ?? 0),
