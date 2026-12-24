@@ -9644,6 +9644,61 @@ class $KiosksTable extends Kiosks with TableInfo<$KiosksTable, Kiosk> {
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _tokenHashMeta = const VerificationMeta(
+    'tokenHash',
+  );
+  @override
+  late final GeneratedColumn<String> tokenHash = GeneratedColumn<String>(
+    'token_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _platformMeta = const VerificationMeta(
+    'platform',
+  );
+  @override
+  late final GeneratedColumn<String> platform = GeneratedColumn<String>(
+    'platform',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _appVersionMeta = const VerificationMeta(
+    'appVersion',
+  );
+  @override
+  late final GeneratedColumn<String> appVersion = GeneratedColumn<String>(
+    'app_version',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pairedAtMeta = const VerificationMeta(
+    'pairedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> pairedAt = GeneratedColumn<DateTime>(
+    'paired_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -9677,6 +9732,11 @@ class $KiosksTable extends Kiosks with TableInfo<$KiosksTable, Kiosk> {
     port,
     location,
     isActive,
+    deviceId,
+    tokenHash,
+    platform,
+    appVersion,
+    pairedAt,
     createdAt,
     updatedAt,
   ];
@@ -9733,6 +9793,36 @@ class $KiosksTable extends Kiosks with TableInfo<$KiosksTable, Kiosk> {
         isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
       );
     }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    }
+    if (data.containsKey('token_hash')) {
+      context.handle(
+        _tokenHashMeta,
+        tokenHash.isAcceptableOrUnknown(data['token_hash']!, _tokenHashMeta),
+      );
+    }
+    if (data.containsKey('platform')) {
+      context.handle(
+        _platformMeta,
+        platform.isAcceptableOrUnknown(data['platform']!, _platformMeta),
+      );
+    }
+    if (data.containsKey('app_version')) {
+      context.handle(
+        _appVersionMeta,
+        appVersion.isAcceptableOrUnknown(data['app_version']!, _appVersionMeta),
+      );
+    }
+    if (data.containsKey('paired_at')) {
+      context.handle(
+        _pairedAtMeta,
+        pairedAt.isAcceptableOrUnknown(data['paired_at']!, _pairedAtMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -9782,6 +9872,26 @@ class $KiosksTable extends Kiosks with TableInfo<$KiosksTable, Kiosk> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_active'],
       )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      ),
+      tokenHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}token_hash'],
+      ),
+      platform: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}platform'],
+      ),
+      appVersion: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}app_version'],
+      ),
+      pairedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}paired_at'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -9807,6 +9917,15 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
   final int? port;
   final String? location;
   final bool isActive;
+
+  /// Pairing (docs/KIOSK_API.md §4.2): the id the kiosk generated on install,
+  /// and the sha-256 of the token it was given. The token itself is never
+  /// stored; null [tokenHash] = not paired (or unpaired).
+  final String? deviceId;
+  final String? tokenHash;
+  final String? platform;
+  final String? appVersion;
+  final DateTime? pairedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
   const Kiosk({
@@ -9817,6 +9936,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
     this.port,
     this.location,
     required this.isActive,
+    this.deviceId,
+    this.tokenHash,
+    this.platform,
+    this.appVersion,
+    this.pairedAt,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -9838,6 +9962,21 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
       map['location'] = Variable<String>(location);
     }
     map['is_active'] = Variable<bool>(isActive);
+    if (!nullToAbsent || deviceId != null) {
+      map['device_id'] = Variable<String>(deviceId);
+    }
+    if (!nullToAbsent || tokenHash != null) {
+      map['token_hash'] = Variable<String>(tokenHash);
+    }
+    if (!nullToAbsent || platform != null) {
+      map['platform'] = Variable<String>(platform);
+    }
+    if (!nullToAbsent || appVersion != null) {
+      map['app_version'] = Variable<String>(appVersion);
+    }
+    if (!nullToAbsent || pairedAt != null) {
+      map['paired_at'] = Variable<DateTime>(pairedAt);
+    }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -9856,6 +9995,21 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
           ? const Value.absent()
           : Value(location),
       isActive: Value(isActive),
+      deviceId: deviceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deviceId),
+      tokenHash: tokenHash == null && nullToAbsent
+          ? const Value.absent()
+          : Value(tokenHash),
+      platform: platform == null && nullToAbsent
+          ? const Value.absent()
+          : Value(platform),
+      appVersion: appVersion == null && nullToAbsent
+          ? const Value.absent()
+          : Value(appVersion),
+      pairedAt: pairedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pairedAt),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -9874,6 +10028,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
       port: serializer.fromJson<int?>(json['port']),
       location: serializer.fromJson<String?>(json['location']),
       isActive: serializer.fromJson<bool>(json['isActive']),
+      deviceId: serializer.fromJson<String?>(json['deviceId']),
+      tokenHash: serializer.fromJson<String?>(json['tokenHash']),
+      platform: serializer.fromJson<String?>(json['platform']),
+      appVersion: serializer.fromJson<String?>(json['appVersion']),
+      pairedAt: serializer.fromJson<DateTime?>(json['pairedAt']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -9889,6 +10048,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
       'port': serializer.toJson<int?>(port),
       'location': serializer.toJson<String?>(location),
       'isActive': serializer.toJson<bool>(isActive),
+      'deviceId': serializer.toJson<String?>(deviceId),
+      'tokenHash': serializer.toJson<String?>(tokenHash),
+      'platform': serializer.toJson<String?>(platform),
+      'appVersion': serializer.toJson<String?>(appVersion),
+      'pairedAt': serializer.toJson<DateTime?>(pairedAt),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -9902,6 +10066,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
     Value<int?> port = const Value.absent(),
     Value<String?> location = const Value.absent(),
     bool? isActive,
+    Value<String?> deviceId = const Value.absent(),
+    Value<String?> tokenHash = const Value.absent(),
+    Value<String?> platform = const Value.absent(),
+    Value<String?> appVersion = const Value.absent(),
+    Value<DateTime?> pairedAt = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => Kiosk(
@@ -9912,6 +10081,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
     port: port.present ? port.value : this.port,
     location: location.present ? location.value : this.location,
     isActive: isActive ?? this.isActive,
+    deviceId: deviceId.present ? deviceId.value : this.deviceId,
+    tokenHash: tokenHash.present ? tokenHash.value : this.tokenHash,
+    platform: platform.present ? platform.value : this.platform,
+    appVersion: appVersion.present ? appVersion.value : this.appVersion,
+    pairedAt: pairedAt.present ? pairedAt.value : this.pairedAt,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -9926,6 +10100,13 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
       port: data.port.present ? data.port.value : this.port,
       location: data.location.present ? data.location.value : this.location,
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      tokenHash: data.tokenHash.present ? data.tokenHash.value : this.tokenHash,
+      platform: data.platform.present ? data.platform.value : this.platform,
+      appVersion: data.appVersion.present
+          ? data.appVersion.value
+          : this.appVersion,
+      pairedAt: data.pairedAt.present ? data.pairedAt.value : this.pairedAt,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -9941,6 +10122,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
           ..write('port: $port, ')
           ..write('location: $location, ')
           ..write('isActive: $isActive, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('tokenHash: $tokenHash, ')
+          ..write('platform: $platform, ')
+          ..write('appVersion: $appVersion, ')
+          ..write('pairedAt: $pairedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -9956,6 +10142,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
     port,
     location,
     isActive,
+    deviceId,
+    tokenHash,
+    platform,
+    appVersion,
+    pairedAt,
     createdAt,
     updatedAt,
   );
@@ -9970,6 +10161,11 @@ class Kiosk extends DataClass implements Insertable<Kiosk> {
           other.port == this.port &&
           other.location == this.location &&
           other.isActive == this.isActive &&
+          other.deviceId == this.deviceId &&
+          other.tokenHash == this.tokenHash &&
+          other.platform == this.platform &&
+          other.appVersion == this.appVersion &&
+          other.pairedAt == this.pairedAt &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -9982,6 +10178,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
   final Value<int?> port;
   final Value<String?> location;
   final Value<bool> isActive;
+  final Value<String?> deviceId;
+  final Value<String?> tokenHash;
+  final Value<String?> platform;
+  final Value<String?> appVersion;
+  final Value<DateTime?> pairedAt;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   const KiosksCompanion({
@@ -9992,6 +10193,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
     this.port = const Value.absent(),
     this.location = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.tokenHash = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.appVersion = const Value.absent(),
+    this.pairedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
@@ -10003,6 +10209,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
     this.port = const Value.absent(),
     this.location = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.tokenHash = const Value.absent(),
+    this.platform = const Value.absent(),
+    this.appVersion = const Value.absent(),
+    this.pairedAt = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
   }) : name = Value(name);
@@ -10014,6 +10225,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
     Expression<int>? port,
     Expression<String>? location,
     Expression<bool>? isActive,
+    Expression<String>? deviceId,
+    Expression<String>? tokenHash,
+    Expression<String>? platform,
+    Expression<String>? appVersion,
+    Expression<DateTime>? pairedAt,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
   }) {
@@ -10025,6 +10241,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
       if (port != null) 'port': port,
       if (location != null) 'location': location,
       if (isActive != null) 'is_active': isActive,
+      if (deviceId != null) 'device_id': deviceId,
+      if (tokenHash != null) 'token_hash': tokenHash,
+      if (platform != null) 'platform': platform,
+      if (appVersion != null) 'app_version': appVersion,
+      if (pairedAt != null) 'paired_at': pairedAt,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
@@ -10038,6 +10259,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
     Value<int?>? port,
     Value<String?>? location,
     Value<bool>? isActive,
+    Value<String?>? deviceId,
+    Value<String?>? tokenHash,
+    Value<String?>? platform,
+    Value<String?>? appVersion,
+    Value<DateTime?>? pairedAt,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
   }) {
@@ -10049,6 +10275,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
       port: port ?? this.port,
       location: location ?? this.location,
       isActive: isActive ?? this.isActive,
+      deviceId: deviceId ?? this.deviceId,
+      tokenHash: tokenHash ?? this.tokenHash,
+      platform: platform ?? this.platform,
+      appVersion: appVersion ?? this.appVersion,
+      pairedAt: pairedAt ?? this.pairedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -10078,6 +10309,21 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
     if (isActive.present) {
       map['is_active'] = Variable<bool>(isActive.value);
     }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (tokenHash.present) {
+      map['token_hash'] = Variable<String>(tokenHash.value);
+    }
+    if (platform.present) {
+      map['platform'] = Variable<String>(platform.value);
+    }
+    if (appVersion.present) {
+      map['app_version'] = Variable<String>(appVersion.value);
+    }
+    if (pairedAt.present) {
+      map['paired_at'] = Variable<DateTime>(pairedAt.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -10097,6 +10343,11 @@ class KiosksCompanion extends UpdateCompanion<Kiosk> {
           ..write('port: $port, ')
           ..write('location: $location, ')
           ..write('isActive: $isActive, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('tokenHash: $tokenHash, ')
+          ..write('platform: $platform, ')
+          ..write('appVersion: $appVersion, ')
+          ..write('pairedAt: $pairedAt, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -11761,6 +12012,17 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _clientOrderUidMeta = const VerificationMeta(
+    'clientOrderUid',
+  );
+  @override
+  late final GeneratedColumn<String> clientOrderUid = GeneratedColumn<String>(
+    'client_order_uid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _discountPercentageMeta =
       const VerificationMeta('discountPercentage');
   @override
@@ -12187,6 +12449,7 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
     tableId,
     source,
     sourceId,
+    clientOrderUid,
     discountPercentage,
     tip,
     deliveryFee,
@@ -12306,6 +12569,15 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
       context.handle(
         _sourceIdMeta,
         sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    }
+    if (data.containsKey('client_order_uid')) {
+      context.handle(
+        _clientOrderUidMeta,
+        clientOrderUid.isAcceptableOrUnknown(
+          data['client_order_uid']!,
+          _clientOrderUidMeta,
+        ),
       );
     }
     if (data.containsKey('discount_percentage')) {
@@ -12647,6 +12919,10 @@ class $OrdersTable extends Orders with TableInfo<$OrdersTable, Order> {
         DriftSqlType.int,
         data['${effectivePrefix}source_id'],
       ),
+      clientOrderUid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}client_order_uid'],
+      ),
       discountPercentage: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}discount_percentage'],
@@ -12817,6 +13093,11 @@ class Order extends DataClass implements Insertable<Order> {
   final int? tableId;
   final String? source;
   final int? sourceId;
+
+  /// The uid a kiosk minted for this order before its first send. A retried
+  /// place answers with the order already holding it instead of creating a
+  /// second one. Local only: never pushed to the cloud.
+  final String? clientOrderUid;
   final double discountPercentage;
   final double? tip;
 
@@ -12925,6 +13206,7 @@ class Order extends DataClass implements Insertable<Order> {
     this.tableId,
     this.source,
     this.sourceId,
+    this.clientOrderUid,
     required this.discountPercentage,
     this.tip,
     this.deliveryFee,
@@ -12987,6 +13269,9 @@ class Order extends DataClass implements Insertable<Order> {
     }
     if (!nullToAbsent || sourceId != null) {
       map['source_id'] = Variable<int>(sourceId);
+    }
+    if (!nullToAbsent || clientOrderUid != null) {
+      map['client_order_uid'] = Variable<String>(clientOrderUid);
     }
     map['discount_percentage'] = Variable<double>(discountPercentage);
     if (!nullToAbsent || tip != null) {
@@ -13118,6 +13403,9 @@ class Order extends DataClass implements Insertable<Order> {
       sourceId: sourceId == null && nullToAbsent
           ? const Value.absent()
           : Value(sourceId),
+      clientOrderUid: clientOrderUid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(clientOrderUid),
       discountPercentage: Value(discountPercentage),
       tip: tip == null && nullToAbsent ? const Value.absent() : Value(tip),
       deliveryFee: deliveryFee == null && nullToAbsent
@@ -13235,6 +13523,7 @@ class Order extends DataClass implements Insertable<Order> {
       tableId: serializer.fromJson<int?>(json['tableId']),
       source: serializer.fromJson<String?>(json['source']),
       sourceId: serializer.fromJson<int?>(json['sourceId']),
+      clientOrderUid: serializer.fromJson<String?>(json['clientOrderUid']),
       discountPercentage: serializer.fromJson<double>(
         json['discountPercentage'],
       ),
@@ -13300,6 +13589,7 @@ class Order extends DataClass implements Insertable<Order> {
       'tableId': serializer.toJson<int?>(tableId),
       'source': serializer.toJson<String?>(source),
       'sourceId': serializer.toJson<int?>(sourceId),
+      'clientOrderUid': serializer.toJson<String?>(clientOrderUid),
       'discountPercentage': serializer.toJson<double>(discountPercentage),
       'tip': serializer.toJson<double?>(tip),
       'deliveryFee': serializer.toJson<double?>(deliveryFee),
@@ -13357,6 +13647,7 @@ class Order extends DataClass implements Insertable<Order> {
     Value<int?> tableId = const Value.absent(),
     Value<String?> source = const Value.absent(),
     Value<int?> sourceId = const Value.absent(),
+    Value<String?> clientOrderUid = const Value.absent(),
     double? discountPercentage,
     Value<double?> tip = const Value.absent(),
     Value<double?> deliveryFee = const Value.absent(),
@@ -13407,6 +13698,9 @@ class Order extends DataClass implements Insertable<Order> {
     tableId: tableId.present ? tableId.value : this.tableId,
     source: source.present ? source.value : this.source,
     sourceId: sourceId.present ? sourceId.value : this.sourceId,
+    clientOrderUid: clientOrderUid.present
+        ? clientOrderUid.value
+        : this.clientOrderUid,
     discountPercentage: discountPercentage ?? this.discountPercentage,
     tip: tip.present ? tip.value : this.tip,
     deliveryFee: deliveryFee.present ? deliveryFee.value : this.deliveryFee,
@@ -13487,6 +13781,9 @@ class Order extends DataClass implements Insertable<Order> {
       tableId: data.tableId.present ? data.tableId.value : this.tableId,
       source: data.source.present ? data.source.value : this.source,
       sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      clientOrderUid: data.clientOrderUid.present
+          ? data.clientOrderUid.value
+          : this.clientOrderUid,
       discountPercentage: data.discountPercentage.present
           ? data.discountPercentage.value
           : this.discountPercentage,
@@ -13588,6 +13885,7 @@ class Order extends DataClass implements Insertable<Order> {
           ..write('tableId: $tableId, ')
           ..write('source: $source, ')
           ..write('sourceId: $sourceId, ')
+          ..write('clientOrderUid: $clientOrderUid, ')
           ..write('discountPercentage: $discountPercentage, ')
           ..write('tip: $tip, ')
           ..write('deliveryFee: $deliveryFee, ')
@@ -13643,6 +13941,7 @@ class Order extends DataClass implements Insertable<Order> {
     tableId,
     source,
     sourceId,
+    clientOrderUid,
     discountPercentage,
     tip,
     deliveryFee,
@@ -13697,6 +13996,7 @@ class Order extends DataClass implements Insertable<Order> {
           other.tableId == this.tableId &&
           other.source == this.source &&
           other.sourceId == this.sourceId &&
+          other.clientOrderUid == this.clientOrderUid &&
           other.discountPercentage == this.discountPercentage &&
           other.tip == this.tip &&
           other.deliveryFee == this.deliveryFee &&
@@ -13749,6 +14049,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
   final Value<int?> tableId;
   final Value<String?> source;
   final Value<int?> sourceId;
+  final Value<String?> clientOrderUid;
   final Value<double> discountPercentage;
   final Value<double?> tip;
   final Value<double?> deliveryFee;
@@ -13799,6 +14100,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.tableId = const Value.absent(),
     this.source = const Value.absent(),
     this.sourceId = const Value.absent(),
+    this.clientOrderUid = const Value.absent(),
     this.discountPercentage = const Value.absent(),
     this.tip = const Value.absent(),
     this.deliveryFee = const Value.absent(),
@@ -13850,6 +14152,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     this.tableId = const Value.absent(),
     this.source = const Value.absent(),
     this.sourceId = const Value.absent(),
+    this.clientOrderUid = const Value.absent(),
     this.discountPercentage = const Value.absent(),
     this.tip = const Value.absent(),
     this.deliveryFee = const Value.absent(),
@@ -13901,6 +14204,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Expression<int>? tableId,
     Expression<String>? source,
     Expression<int>? sourceId,
+    Expression<String>? clientOrderUid,
     Expression<double>? discountPercentage,
     Expression<double>? tip,
     Expression<double>? deliveryFee,
@@ -13952,6 +14256,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       if (tableId != null) 'table_id': tableId,
       if (source != null) 'source': source,
       if (sourceId != null) 'source_id': sourceId,
+      if (clientOrderUid != null) 'client_order_uid': clientOrderUid,
       if (discountPercentage != null) 'discount_percentage': discountPercentage,
       if (tip != null) 'tip': tip,
       if (deliveryFee != null) 'delivery_fee': deliveryFee,
@@ -14007,6 +14312,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     Value<int?>? tableId,
     Value<String?>? source,
     Value<int?>? sourceId,
+    Value<String?>? clientOrderUid,
     Value<double>? discountPercentage,
     Value<double?>? tip,
     Value<double?>? deliveryFee,
@@ -14058,6 +14364,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
       tableId: tableId ?? this.tableId,
       source: source ?? this.source,
       sourceId: sourceId ?? this.sourceId,
+      clientOrderUid: clientOrderUid ?? this.clientOrderUid,
       discountPercentage: discountPercentage ?? this.discountPercentage,
       tip: tip ?? this.tip,
       deliveryFee: deliveryFee ?? this.deliveryFee,
@@ -14138,6 +14445,9 @@ class OrdersCompanion extends UpdateCompanion<Order> {
     }
     if (sourceId.present) {
       map['source_id'] = Variable<int>(sourceId.value);
+    }
+    if (clientOrderUid.present) {
+      map['client_order_uid'] = Variable<String>(clientOrderUid.value);
     }
     if (discountPercentage.present) {
       map['discount_percentage'] = Variable<double>(discountPercentage.value);
@@ -14272,6 +14582,7 @@ class OrdersCompanion extends UpdateCompanion<Order> {
           ..write('tableId: $tableId, ')
           ..write('source: $source, ')
           ..write('sourceId: $sourceId, ')
+          ..write('clientOrderUid: $clientOrderUid, ')
           ..write('discountPercentage: $discountPercentage, ')
           ..write('tip: $tip, ')
           ..write('deliveryFee: $deliveryFee, ')
@@ -41755,6 +42066,11 @@ typedef $$KiosksTableCreateCompanionBuilder =
       Value<int?> port,
       Value<String?> location,
       Value<bool> isActive,
+      Value<String?> deviceId,
+      Value<String?> tokenHash,
+      Value<String?> platform,
+      Value<String?> appVersion,
+      Value<DateTime?> pairedAt,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
     });
@@ -41767,6 +42083,11 @@ typedef $$KiosksTableUpdateCompanionBuilder =
       Value<int?> port,
       Value<String?> location,
       Value<bool> isActive,
+      Value<String?> deviceId,
+      Value<String?> tokenHash,
+      Value<String?> platform,
+      Value<String?> appVersion,
+      Value<DateTime?> pairedAt,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
     });
@@ -41812,6 +42133,31 @@ class $$KiosksTableFilterComposer
 
   ColumnFilters<bool> get isActive => $composableBuilder(
     column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get tokenHash => $composableBuilder(
+    column: $table.tokenHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get pairedAt => $composableBuilder(
+    column: $table.pairedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -41870,6 +42216,31 @@ class $$KiosksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tokenHash => $composableBuilder(
+    column: $table.tokenHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get platform => $composableBuilder(
+    column: $table.platform,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get pairedAt => $composableBuilder(
+    column: $table.pairedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -41913,6 +42284,23 @@ class $$KiosksTableAnnotationComposer
   GeneratedColumn<bool> get isActive =>
       $composableBuilder(column: $table.isActive, builder: (column) => column);
 
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get tokenHash =>
+      $composableBuilder(column: $table.tokenHash, builder: (column) => column);
+
+  GeneratedColumn<String> get platform =>
+      $composableBuilder(column: $table.platform, builder: (column) => column);
+
+  GeneratedColumn<String> get appVersion => $composableBuilder(
+    column: $table.appVersion,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get pairedAt =>
+      $composableBuilder(column: $table.pairedAt, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -41955,6 +42343,11 @@ class $$KiosksTableTableManager
                 Value<int?> port = const Value.absent(),
                 Value<String?> location = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
+                Value<String?> deviceId = const Value.absent(),
+                Value<String?> tokenHash = const Value.absent(),
+                Value<String?> platform = const Value.absent(),
+                Value<String?> appVersion = const Value.absent(),
+                Value<DateTime?> pairedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => KiosksCompanion(
@@ -41965,6 +42358,11 @@ class $$KiosksTableTableManager
                 port: port,
                 location: location,
                 isActive: isActive,
+                deviceId: deviceId,
+                tokenHash: tokenHash,
+                platform: platform,
+                appVersion: appVersion,
+                pairedAt: pairedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -41977,6 +42375,11 @@ class $$KiosksTableTableManager
                 Value<int?> port = const Value.absent(),
                 Value<String?> location = const Value.absent(),
                 Value<bool> isActive = const Value.absent(),
+                Value<String?> deviceId = const Value.absent(),
+                Value<String?> tokenHash = const Value.absent(),
+                Value<String?> platform = const Value.absent(),
+                Value<String?> appVersion = const Value.absent(),
+                Value<DateTime?> pairedAt = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => KiosksCompanion.insert(
@@ -41987,6 +42390,11 @@ class $$KiosksTableTableManager
                 port: port,
                 location: location,
                 isActive: isActive,
+                deviceId: deviceId,
+                tokenHash: tokenHash,
+                platform: platform,
+                appVersion: appVersion,
+                pairedAt: pairedAt,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
               ),
@@ -42788,6 +43196,7 @@ typedef $$OrdersTableCreateCompanionBuilder =
       Value<int?> tableId,
       Value<String?> source,
       Value<int?> sourceId,
+      Value<String?> clientOrderUid,
       Value<double> discountPercentage,
       Value<double?> tip,
       Value<double?> deliveryFee,
@@ -42840,6 +43249,7 @@ typedef $$OrdersTableUpdateCompanionBuilder =
       Value<int?> tableId,
       Value<String?> source,
       Value<int?> sourceId,
+      Value<String?> clientOrderUid,
       Value<double> discountPercentage,
       Value<double?> tip,
       Value<double?> deliveryFee,
@@ -43006,6 +43416,11 @@ class $$OrdersTableFilterComposer
 
   ColumnFilters<int> get sourceId => $composableBuilder(
     column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get clientOrderUid => $composableBuilder(
+    column: $table.clientOrderUid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -43339,6 +43754,11 @@ class $$OrdersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get clientOrderUid => $composableBuilder(
+    column: $table.clientOrderUid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<double> get discountPercentage => $composableBuilder(
     column: $table.discountPercentage,
     builder: (column) => ColumnOrderings(column),
@@ -43569,6 +43989,11 @@ class $$OrdersTableAnnotationComposer
 
   GeneratedColumn<int> get sourceId =>
       $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<String> get clientOrderUid => $composableBuilder(
+    column: $table.clientOrderUid,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<double> get discountPercentage => $composableBuilder(
     column: $table.discountPercentage,
@@ -43847,6 +44272,7 @@ class $$OrdersTableTableManager
                 Value<int?> tableId = const Value.absent(),
                 Value<String?> source = const Value.absent(),
                 Value<int?> sourceId = const Value.absent(),
+                Value<String?> clientOrderUid = const Value.absent(),
                 Value<double> discountPercentage = const Value.absent(),
                 Value<double?> tip = const Value.absent(),
                 Value<double?> deliveryFee = const Value.absent(),
@@ -43898,6 +44324,7 @@ class $$OrdersTableTableManager
                 tableId: tableId,
                 source: source,
                 sourceId: sourceId,
+                clientOrderUid: clientOrderUid,
                 discountPercentage: discountPercentage,
                 tip: tip,
                 deliveryFee: deliveryFee,
@@ -43950,6 +44377,7 @@ class $$OrdersTableTableManager
                 Value<int?> tableId = const Value.absent(),
                 Value<String?> source = const Value.absent(),
                 Value<int?> sourceId = const Value.absent(),
+                Value<String?> clientOrderUid = const Value.absent(),
                 Value<double> discountPercentage = const Value.absent(),
                 Value<double?> tip = const Value.absent(),
                 Value<double?> deliveryFee = const Value.absent(),
@@ -44001,6 +44429,7 @@ class $$OrdersTableTableManager
                 tableId: tableId,
                 source: source,
                 sourceId: sourceId,
+                clientOrderUid: clientOrderUid,
                 discountPercentage: discountPercentage,
                 tip: tip,
                 deliveryFee: deliveryFee,

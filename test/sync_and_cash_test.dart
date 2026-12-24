@@ -333,7 +333,12 @@ void main() {
           'SELECT kind, is_undo, actor_name, approved_by_name, session_id, amount FROM cart_voids LIMIT 0');
       await db.customStatement(
           'SELECT user_id, cart, held, updated_at FROM user_carts LIMIT 0');
-      expect(db.schemaVersion, 75);
+      // Kiosk v1: paired devices and idempotent kiosk orders (v76).
+      await db.customStatement(
+          'SELECT device_id, token_hash, platform, app_version, paired_at FROM kiosks LIMIT 0');
+      await db.customStatement(
+          'SELECT client_order_uid FROM orders LIMIT 0');
+      expect(db.schemaVersion, 76);
     });
   });
 }

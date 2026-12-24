@@ -12,6 +12,8 @@ import '../../data/database/app_database.dart';
 import '../../services/socket_service.dart';
 import '../../providers/database_providers.dart';
 import '../../services/kds_live_service.dart';
+import '../../services/kiosk/kiosk_registry.dart';
+import 'kiosk_panel.dart';
 import '../../services/permission_service.dart';
 import '../../utils/pos_log.dart';
 import '../../utils/snackbar_helper.dart';
@@ -39,6 +41,7 @@ class _DevicesManagementScreenState extends ConsumerState<DevicesManagementScree
         children: [
           _buildActionsBar(),
           const _LiveKdsPanel(),
+          const KioskPanel(),
           Expanded(
             child: kdsListAsync.when(
               data: (kdsList) => kioskListAsync.when(
@@ -339,7 +342,7 @@ class _DevicesManagementScreenState extends ConsumerState<DevicesManagementScree
         port: kiosk.port,
         location: kiosk.location,
         isActive: kiosk.isActive,
-        isConnected: false,
+        isConnected: ref.read(kioskRegistryProvider).isOnline(kiosk.id),
         description: kiosk.description,
       ));
     }

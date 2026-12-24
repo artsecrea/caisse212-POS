@@ -49,6 +49,8 @@ import 'package:loggecrea/loggecrea.dart';
 import 'product_cost_resolver.dart';
 import 'z_day_resolver.dart';
 import 'pos_notifications.dart';
+import 'kiosk/kiosk_api.dart';
+import 'kiosk/kiosk_live_service.dart';
 import 'kitchen_timing.dart'
     show kdsCourseLines, kitchenDoneAt, kitchenSince, kitchenStageStamps;
 
@@ -117,6 +119,7 @@ class ServerService {
       _isRunning = true;
       _ref.read(waiterLiveUpdateServiceProvider).start();
       _ref.read(kdsChangeSignalProvider).start();
+      _ref.read(kioskLiveServiceProvider).start();
       // The server binds to 0.0.0.0 (all interfaces); log the REACHABLE LAN URL
       // instead of 0.0.0.0 so the console shows what a KDS/waiter should connect
       // to.
@@ -136,6 +139,7 @@ class ServerService {
     await _flushPendingWaiterKds();
     await _ref.read(waiterLiveUpdateServiceProvider).stop();
     await _ref.read(kdsChangeSignalProvider).stop();
+    await _ref.read(kioskLiveServiceProvider).stop();
     if (_server != null) {
       await _server!.close(force: true);
       _server = null;
@@ -211,6 +215,16 @@ class ServerService {
     router.get('/waiters/notifications', _waiterNotifications);
     router.post('/waiters/notifications/read', _waiterNotificationsRead);
 
+    // Self-service kiosks: own namespace, own pairing tokens
+    // (docs/KIOSK_API.md). Exempt from the server password in _authMiddleware.
+    router.mount(
+        '/kiosk/v1/',
+        KioskApi(_ref,
+                firePrints: (orderId, cashier) =>
+                    _firePrintsForWaiterOrder(orderId, cashier, source: 'KIOSK'))
+            .router
+            .call);
+
     // Catch-all for 404
     router.all('/<ignored|.*>', _notFound);
 
@@ -240,6 +254,11 @@ class ServerService {
         // the KDS's own API calls still carry it).
         final p = request.url.path;
         if (p == 'health' || p == 'kds' || p.startsWith('kds/')) {
+          return innerHandler(request);
+        }
+        // Kiosks are paired and carry their own token, checked by KioskApi;
+        // they never hold the shared server password.
+        if (p.startsWith('kiosk/v1/')) {
           return innerHandler(request);
         }
         // The KDS event stream: a browser's EventSource cannot send the
@@ -284,7 +303,8 @@ class ServerService {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
         'Access-Control-Allow-Headers':
-            'Origin, Content-Type, Accept, X-Server-Password, Last-Event-ID, Idempotency-Key, X-KDS-Name, X-KDS-Stations, X-KDS-Version',
+            'Origin, Content-Type, Accept, X-Server-Password, Last-Event-ID, Idempotency-Key, X-KDS-Name, X-KDS-Stations, X-KDS-Version, Authorization, X-Kiosk-Id, X-Kiosk-Version, If-None-Match',
+        'Access-Control-Expose-Headers': 'ETag, Idempotent-Replay',
       };
 
   // ==================== ENDPOINT HANDLERS ====================
@@ -3175,13 +3195,15 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
   /// All exceptions are swallowed: the order is already persisted, the
   /// waiter app already got its 201, and a printer outage must not crash
   /// the server isolate.
-  Future<void> _firePrintsForWaiterOrder(
-      int orderId, String? cashierName) async {
+  Future<void> _firePrintsForWaiterOrder(int orderId, String? cashierName,
+      {String source = 'WAITER'}) async {
+    final isWaiter = source == 'WAITER';
     try {
       // Master switch: when off, NO waiter action prints automatically —
       // order ticket and KDS are suppressed in one place. Explicit reprints
-      // (`.../print`) still work.
-      if (!_ref.read(settingsProvider).printWaiterPaper) return;
+      // (`.../print`) still work. Waiter-only: a kiosk order is governed by
+      // the print rules alone (their KIOSK source checkbox).
+      if (isWaiter && !_ref.read(settingsProvider).printWaiterPaper) return;
 
       final orderRepo = _ref.read(orderRepositoryProvider);
       final printingService = _ref.read(printingServiceProvider);
@@ -3205,13 +3227,13 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
       // print entirely (KDS still fires below). Saves paper without the
       // cashier needing to maintain per-rule Sources filters.
       final printOrderTicket =
-          _ref.read(settingsProvider).printWaiterOrderTicket;
+          !isWaiter || _ref.read(settingsProvider).printWaiterOrderTicket;
       if (printOrderTicket &&
           printingService.shouldPrint(
             PrintOutput.orderTicket,
             orderType: currentOrder.type,
             hasTable: hasTable,
-            source: 'WAITER',
+            source: source,
           )) {
         try {
           // Print exactly like a POS order created by the current cashier:
@@ -3233,7 +3255,7 @@ self.addEventListener('fetch', () => {}); // pass-through, no caching
             PrintOutput.kds,
             orderType: currentOrder.type,
             hasTable: hasTable,
-            source: 'WAITER',
+            source: source,
           )) {
         try {
           await printingService.printKdsTicket(

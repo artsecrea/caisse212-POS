@@ -141,6 +141,8 @@ class AppDatabase extends _$AppDatabase {
     'CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);',
     'CREATE INDEX IF NOT EXISTS idx_orders_client_id ON orders(client_id);',
     'CREATE INDEX IF NOT EXISTS idx_orders_table_id ON orders(table_id);',
+    // A kiosk retry looks its order up by the uid it minted (docs/KIOSK_API.md).
+    'CREATE INDEX IF NOT EXISTS idx_orders_client_order_uid ON orders(client_order_uid);',
     'CREATE INDEX IF NOT EXISTS idx_orders_taken_by ON orders(taken_by);',
     'CREATE INDEX IF NOT EXISTS idx_cash_sessions_z_id ON cash_sessions(z_id);',
     'CREATE INDEX IF NOT EXISTS idx_expenses_session_id ON expenses(session_id);',
@@ -149,7 +151,7 @@ class AppDatabase extends _$AppDatabase {
   ];
 
   @override
-  int get schemaVersion => 75;
+  int get schemaVersion => 76;
 
   @override
   MigrationStrategy get migration {
@@ -1240,6 +1242,22 @@ class AppDatabase extends _$AppDatabase {
           try {
             await m.createTable(userCarts);
           } catch (e) {/* may already exist */}
+        }
+        if (from < 76) {
+          // Self-service kiosks: pairing identity on the kiosk row, and the
+          // uid a kiosk mints for each order so a retry finds the original.
+          for (final stmt in const [
+            'ALTER TABLE kiosks ADD COLUMN device_id TEXT;',
+            'ALTER TABLE kiosks ADD COLUMN token_hash TEXT;',
+            'ALTER TABLE kiosks ADD COLUMN platform TEXT;',
+            'ALTER TABLE kiosks ADD COLUMN app_version TEXT;',
+            'ALTER TABLE kiosks ADD COLUMN paired_at TEXT;',
+            'ALTER TABLE orders ADD COLUMN client_order_uid TEXT;',
+          ]) {
+            try {
+              await customStatement(stmt);
+            } catch (e) {/* may already exist */}
+          }
         }
       },
     );

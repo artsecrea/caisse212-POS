@@ -13,6 +13,10 @@ class Orders extends Table {
   IntColumn get tableId => integer().nullable()();
   TextColumn get source => text().nullable()(); // Source of the order (table, kiosk, etc.)
   IntColumn get sourceId => integer().nullable()();
+  /// The uid a kiosk minted for this order before its first send. A retried
+  /// place answers with the order already holding it instead of creating a
+  /// second one. Local only: never pushed to the cloud.
+  TextColumn get clientOrderUid => text().nullable()();
   RealColumn get discountPercentage => real().withDefault(const Constant(0.0))(); // Manual discount percentage (0-100)
   // Tip stored separately from the items total. Nullable: an order with no
   // tip is `null`, not 0 (matches backend semantics — `tip: null` in the

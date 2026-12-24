@@ -11,6 +11,32 @@ Only the calls the kiosk makes are covered here. Back-office screens, the till's
 
 ---
 
+## 0. Status: v1 as built on the till (2026-12-24)
+
+Code: `lib/services/kiosk/` (`kiosk_api.dart` router, `kiosk_catalogue.dart`, `kiosk_orders.dart`, `kiosk_registry.dart`, `kiosk_live_service.dart`, `kiosk_profile.dart`), mounted at `/kiosk/v1/` by `ServerService`. Till UI: the kiosk panel on the Devices screen (`presentation/widgets/kiosk_panel.dart`). Tests: `test/kiosk_api_live_test.dart` (real HTTP). Schema v76 adds `kiosks.device_id/token_hash/platform/app_version/paired_at` and `orders.client_order_uid`.
+
+Built: health, pairing (approved on the Devices screen), config, catalogue, availability, events, verify, place, read order, heartbeat, plus `GET /assets/logo`.
+
+Not built yet: `payment` (4.9) and `cancel` (4.10), which come with the card terminal. v1 is **pay at the counter only**, and the kitchen gets the order **as soon as it is placed**.
+
+Where v1 differs from the sections below (v1 wins):
+
+| Section | v1 |
+|---|---|
+| 3.1 | No server password: `kiosk/v1/*` is exempt from it. The bearer token + `X-Kiosk-Id` (the device id sent at pairing) are the only auth. |
+| 3.3 | No `CATALOGUE_STALE`: the till re-prices everything and `expectedTotal` catches any change. No `HOLD_EXPIRED` / `ORDER_NOT_HELD` (no kiosk payment yet). |
+| 4.1 | Adds `availabilityVersion`. `kioskEnabled` is only present when the device is known. |
+| 4.3 | `payment.modes` is always `["AT_COUNTER"]`, `kitchenFireOn` always `PLACED`. `business.logoPath` (`/kiosk/v1/assets/logo`, no auth) replaces `logoUrl`. `theme` = `primaryColor`, `mode` (`light`/`dark`), `productCardStyle` (`large`/`compact`), `categoryLayout` (`side`/`top`), `showDescriptions`, `showPrepTime`. `texts.*` are per-language maps; a missing language means "use the kiosk's own text". `media` items are `{type, url, durationSeconds}`. The profile is edited on the till (Devices → Kiosk settings) until the back office owns it. |
+| 4.4 | Two versions: `version` (structure: products, prices, rules) and `availabilityVersion` (the 86 flags). The ETag covers both. Components carry no `maxQuantity`/`minQuantity`/`isRequired`/`available`: group rules (`selectionType`, `minSelection`, `maxSelection`, `freeQuantity`, `visibleWhenComponentIds`) are the only limits the till enforces. Components the back office deactivated are left out entirely. The group of components that belong to no group has no `id`. Serial-tracked and plannable products, and products outside an active category, are left out. |
+| 4.5 | `{catalogueVersion, availabilityVersion, unavailableProductIds}` only. |
+| 4.6 | Events: `connected` (hello with versions and open state), `catalogue`, `availability` (carries the 4.5 body), `config` (empty: refetch with ETag), `open`, `pairing`. No `order` event yet. |
+| 4.7 | **`components` is the line's full selection, defaults the customer kept included. A default left out is a removal.** No `removedComponentIds`. Same contract as the till's own remote lines (`loadRemoteLine`). Issue codes: `ORDER_TYPE_NOT_ALLOWED`, `EMPTY_CART`, `ORDER_LIMIT`, `DUPLICATE_LINE_UID`, `QUANTITY_LIMIT`, `UNKNOWN_PRODUCT`, `PRODUCT_UNAVAILABLE`, `VARIANT_UNAVAILABLE`, `COMPONENT_UNAVAILABLE` (`componentIds`), `OPTIONS_REQUIRED`, `LINE_INVALID` (with a `message`, for logs). Totals: `{tvaAmount, total}`. |
+| 4.8 | `clientOrderUid` 8-64 chars; `Idempotency-Key`, when sent, must equal it. A replay answers `200` with `Idempotent-Replay: true`. The order is saved `COMPLETED`, `source KIOSK`, `sourceId` = kiosk id, in the open shift with its #N; `customerName` and `tableTag` go into the order `reference`. Response: `status` is `UNPAID`, `lines` are what the till saved, `ticket.footer` is the per-language map. Kitchen ticket and till order ticket follow the printers' rules for source `KIOSK`. |
+| 4.11 | `status` is `UNPAID`, `PAID` or `CANCELED` (kitchen states later). |
+| 4.12 | As specified; the Devices screen shows the screen and printer status. |
+
+---
+
 ## 1. The current kiosk app
 
 ### 1.1 Where it is
