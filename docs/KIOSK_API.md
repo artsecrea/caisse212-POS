@@ -15,7 +15,7 @@ Only the calls the kiosk makes are covered here. Back-office screens, the till's
 
 Code: `lib/services/kiosk/` (`kiosk_api.dart` router, `kiosk_catalogue.dart`, `kiosk_orders.dart`, `kiosk_registry.dart`, `kiosk_live_service.dart`, `kiosk_profile.dart`), mounted at `/kiosk/v1/` by `ServerService`. Till UI: the kiosk panel on the Devices screen (`presentation/widgets/kiosk_panel.dart`). Tests: `test/kiosk_api_live_test.dart` (real HTTP). Schema v76 adds `kiosks.device_id/token_hash/platform/app_version/paired_at` and `orders.client_order_uid`.
 
-Built: health, pairing (approved on the Devices screen), config, catalogue, availability, events, verify, place, read order, heartbeat, plus `GET /assets/logo`.
+Built: health, pairing (approved on the Devices screen), config, catalogue, availability, events, verify, place, read order, heartbeat, plus `GET /assets/logo` and `GET /assets/media/{file}`.
 
 Not built yet: `payment` (4.9) and `cancel` (4.10), which come with the card terminal. v1 is **pay at the counter only**, and the kitchen gets the order **as soon as it is placed**.
 
@@ -26,7 +26,7 @@ Where v1 differs from the sections below (v1 wins):
 | 3.1 | No server password: `kiosk/v1/*` is exempt from it. The bearer token + `X-Kiosk-Id` (the device id sent at pairing) are the only auth. |
 | 3.3 | No `CATALOGUE_STALE`: the till re-prices everything and `expectedTotal` catches any change. No `HOLD_EXPIRED` / `ORDER_NOT_HELD` (no kiosk payment yet). |
 | 4.1 | Adds `availabilityVersion`. `kioskEnabled` is only present when the device is known. |
-| 4.3 | `payment.modes` is always `["AT_COUNTER"]`, `kitchenFireOn` always `PLACED`. `business.logoPath` (`/kiosk/v1/assets/logo`, no auth) replaces `logoUrl`. `theme` = `primaryColor`, `mode` (`light`/`dark`), `productCardStyle` (`large`/`compact`), `categoryLayout` (`side`/`top`), `showDescriptions`, `showPrepTime`. `texts.*` are per-language maps; a missing language means "use the kiosk's own text". `media` items are `{type, url, durationSeconds}`. The profile is edited on the till (Devices → Kiosk settings) until the back office owns it. |
+| 4.3 | `payment.modes` is always `["AT_COUNTER"]`, `kitchenFireOn` always `PLACED`. `business.logoPath` (`/kiosk/v1/assets/logo`, no auth) replaces `logoUrl`. `theme` = `template` (`essential`/`signature`/`bistro`/`express`), `mode` (`light`/`dark`), `primaryColor`, optional `accentColor`, `backgroundColor`, `surfaceColor`, `textColor` (`#RRGGBB`; left out = the template's), optional `corners` (`sharp`/`soft`/`round`; left out = the template's), `productCardStyle` (`large`/`compact`), `categoryLayout` (`side`/`top`), `showDescriptions`, `showPrepTime`, `logo` = `{idle: center/top/hidden, header: start/center/hidden, size: small/medium/large, showName}`, `idle` = `{layout: fullscreen/split, videoSound, showWelcome}`, `orderTypes` = `{"DINE_IN": {"imagePath": "/kiosk/v1/assets/media/…"}}` (only enabled types that have a photo). Template defaults (the till's dialog applies them when one is picked; a kiosk fills in what is left out from the same table): essential light `#1F3A5F`/`#E0A526` soft · signature dark `#C8A96A`/`#C8A96A` sharp · bistro light `#B5452B`/`#2F5D50` round · express light `#D62828`/`#FFB703` soft. `texts.*` are per-language maps; a missing language means "use the kiosk's own text". `media` items are `{type, url, durationSeconds}`; `url` is an absolute `http(s)` link or a till path `/kiosk/v1/assets/media/{file}` (resolve it against the till's address). The profile is edited on the till (Devices → Kiosk settings) until the back office owns it. |
 | 4.4 | Two versions: `version` (structure: products, prices, rules) and `availabilityVersion` (the 86 flags). The ETag covers both. Components carry no `maxQuantity`/`minQuantity`/`isRequired`/`available`: group rules (`selectionType`, `minSelection`, `maxSelection`, `freeQuantity`, `visibleWhenComponentIds`) are the only limits the till enforces. Components the back office deactivated are left out entirely. The group of components that belong to no group has no `id`. Serial-tracked and plannable products, and products outside an active category, are left out. |
 | 4.5 | `{catalogueVersion, availabilityVersion, unavailableProductIds}` only. |
 | 4.6 | Events: `connected` (hello with versions and open state), `catalogue`, `availability` (carries the 4.5 body), `config` (empty: refetch with ETag), `open`, `pairing`. No `order` event yet. |
@@ -34,6 +34,7 @@ Where v1 differs from the sections below (v1 wins):
 | 4.8 | `clientOrderUid` 8-64 chars; `Idempotency-Key`, when sent, must equal it. A replay answers `200` with `Idempotent-Replay: true`. The order is saved `COMPLETED`, `source KIOSK`, `sourceId` = kiosk id, in the open shift with its #N; `customerName` and `tableTag` go into the order `reference`. Response: `status` is `UNPAID`, `lines` are what the till saved (each with `productId`, `variantId`, `note`, and `componentId` on its components, so the kiosk can print removals and skip included defaults), `ticket.footer` is the per-language map. Kitchen ticket and till order ticket follow the printers' rules for source `KIOSK`. |
 | 4.11 | `status` is `UNPAID`, `PAID` or `CANCELED` (kitchen states later). |
 | 4.12 | As specified; the Devices screen shows the screen and printer status. |
+| assets | `GET /kiosk/v1/assets/media/{file}`, no auth: images and videos uploaded in the till's kiosk settings. `{file}` = first 16 hex of the file's sha256 + extension (`jpg`, `jpeg`, `png`, `webp`, `gif`, `mp4`, `webm`, `mov`, `m4v`), so a name never changes content: `Cache-Control: public, max-age=31536000, immutable`, cache it forever. Streams with `Content-Length`; one `Range: bytes=a-b` (or `a-`, `-n`) answers `206` with `Content-Range`, past the end `416`, a malformed range is ignored (`200`). Anything else `404 NOT_FOUND`. Stored on the till in `kiosk_media` next to the database (`C:\ProgramData\caisse212\data` on shared storage), max 300 MB per file; saving the settings deletes files nothing points at. |
 
 ---
 
@@ -212,6 +213,8 @@ Every error has the same body:
 | 4.10 | POST | `/kiosk/v1/orders/{clientOrderUid}/cancel` | token | Drop a held order (payment failed, customer walked away) |
 | 4.11 | GET | `/kiosk/v1/orders/{clientOrderUid}` | token | Order status and number (for retries and the ticket) |
 | 4.12 | POST | `/kiosk/v1/heartbeat` | token | Kiosk health report shown on the till's Devices screen |
+| — | GET | `/kiosk/v1/assets/logo` | none | The business logo |
+| — | GET | `/kiosk/v1/assets/media/{file}` | none | Uploaded idle-screen media and order-type photos (ranges supported) |
 
 ### Typical session
 

@@ -1519,6 +1519,24 @@ class _TopBarState extends ConsumerState<TopBar> {
               }
               */
 
+              // Kiosks: pairing approval and kiosk settings, without the rest
+              // of the hidden Devices screen.
+              if (permissionService.hasPermission(Permissions.devicesView)) {
+                items.add(PopupMenuItem(
+                  value: 'kiosks',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.storefront_outlined),
+                      const SizedBox(width: 8),
+                      Text(l10n?.translate('kiosk_panel_title') ?? 'Self-service kiosks'),
+                    ],
+                  ),
+                  onTap: () {
+                    Navigator.pushNamed(context, '/kiosks');
+                  },
+                ));
+              }
+
               // Agenda (planning view) - permission protected
               if (permissionService.hasPermission(Permissions.agendaView)) {
                 items.add(PopupMenuItem(

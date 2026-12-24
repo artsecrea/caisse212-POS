@@ -22,6 +22,7 @@ import '../product_cost_resolver.dart';
 import '../z_day_resolver.dart';
 import 'kiosk_catalogue.dart';
 import 'kiosk_live_service.dart';
+import 'kiosk_media_store.dart';
 import 'kiosk_orders.dart';
 import 'kiosk_profile.dart';
 import 'kiosk_registry.dart';
@@ -51,6 +52,7 @@ class KioskApi {
     r.post('/pairing/requests', _startPairing);
     r.get('/pairing/requests/<id>', _pollPairing);
     r.get('/assets/logo', _logo);
+    r.get('/assets/media/<name>', _media);
 
     r.get('/config', _authed(_config));
     r.get('/catalogue', _authed(_catalogue));
@@ -208,6 +210,43 @@ class KioskApi {
     } catch (_) {
       return _error(404, 'NOT_FOUND', 'No logo');
     }
+  }
+
+  /// An uploaded image or video. No auth, like the logo: the names are
+  /// unguessable hashes and the content is what the shop shows its customers.
+  /// One `Range: bytes=a-b` is honoured: video players seek with it.
+  Future<Response> _media(Request request, String name) async {
+    final file = await _ref.read(kioskMediaStoreProvider).file(name);
+    if (file == null) return _error(404, 'NOT_FOUND', 'No such media');
+    final length = await file.length();
+    final headers = {
+      'Content-Type': KioskMediaStore.contentType(name),
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Accept-Ranges': 'bytes',
+    };
+    final range = RegExp(r'^bytes=(\d*)-(\d*)$').firstMatch(request.headers['range']?.trim() ?? '');
+    if (range != null && (range[1]!.isNotEmpty || range[2]!.isNotEmpty) && length > 0) {
+      int start;
+      int end;
+      if (range[1]!.isEmpty) {
+        // "bytes=-N": the last N bytes.
+        final n = int.parse(range[2]!);
+        start = (length - n).clamp(0, length - 1);
+        end = length - 1;
+      } else {
+        start = int.parse(range[1]!);
+        end = range[2]!.isEmpty ? length - 1 : int.parse(range[2]!).clamp(0, length - 1);
+      }
+      if (start >= length || start > end) {
+        return Response(416, headers: {...headers, 'Content-Range': 'bytes */$length'});
+      }
+      return Response(206, body: file.openRead(start, end + 1), headers: {
+        ...headers,
+        'Content-Range': 'bytes $start-$end/$length',
+        'Content-Length': '${end - start + 1}',
+      });
+    }
+    return Response.ok(file.openRead(), headers: {...headers, 'Content-Length': '$length'});
   }
 
   // ------------------------------------------------------------------ reads

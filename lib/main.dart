@@ -23,6 +23,7 @@ import 'package:loggecrea/loggecrea.dart';
 import 'package:caisse212/presentation/tenant_login_screen/tenant_login_screen.dart';
 import 'package:caisse212/presentation/api_tester/api_tester_screen.dart';
 import 'package:caisse212/presentation/widgets/devices_management_screen.dart';
+import 'package:caisse212/presentation/widgets/kiosk_panel.dart';
 import 'package:caisse212/presentation/widgets/orders_management_screen.dart';
 import 'package:caisse212/presentation/widgets/sessions_management_screen.dart';
 import 'package:caisse212/presentation/widgets/users_management_screen.dart';
@@ -748,6 +749,7 @@ class _MyAppState extends ConsumerState<MyApp>
         '/main': (context) => const MainScreen(),
         '/orders': (context) => const OrdersManagementScreen(),
         '/devices': (context) => const DevicesManagementScreen(),
+        '/kiosks': (context) => const KiosksScreen(),
         '/users': (context) => const UsersManagementScreen(),
         '/tickets': (context) => const TicketsManagementScreen(),
         '/sessions': (context) => const SessionsManagementScreen(),

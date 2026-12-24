@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:caisse212/data/database/app_database.dart';
 import 'package:caisse212/providers/database_providers.dart';
 import 'package:caisse212/providers/server_provider.dart';
+import 'package:caisse212/services/kiosk/kiosk_media_store.dart';
 import 'package:caisse212/services/kiosk/kiosk_profile.dart';
 import 'package:caisse212/services/kiosk/kiosk_registry.dart';
 import 'package:caisse212/services/server_service.dart';
@@ -32,6 +33,7 @@ void main() {
   late AppDatabase db;
   late ProviderContainer container;
   late ServerService server;
+  late Directory mediaDir;
   const port = 18117;
   const deviceId = 'kiosk-device-0001';
   Uri url(String path) => Uri.parse('http://127.0.0.1:$port/kiosk/v1$path');
@@ -91,9 +93,11 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     SharedPreferences.setMockInitialValues({'business_name': 'Yani Sushi'});
     final prefs = await SharedPreferences.getInstance();
+    mediaDir = await Directory.systemTemp.createTemp('kiosk_media_test');
     container = ProviderContainer(overrides: [
       databaseProvider.overrideWithValue(db),
       sharedPreferencesProvider.overrideWithValue(prefs),
+      kioskMediaStoreProvider.overrideWithValue(KioskMediaStore(() async => mediaDir)),
     ]);
     await db.into(db.cashSessions).insert(CashSessionsCompanion.insert(
         id: const Value(1), code: '1', cashierId: 1, moneyAtStart: 0.0));
@@ -110,6 +114,7 @@ void main() {
     await server.stop();
     container.dispose();
     await db.close();
+    if (await mediaDir.exists()) await mediaDir.delete(recursive: true);
   });
 
   Future<String> pair() async {
@@ -352,6 +357,29 @@ void main() {
       return (out[name] = jsonDecode(r.body)) as Map<String, dynamic>;
     }
 
+    // The look a shop would set up, so the fixture carries every theme key.
+    final store = container.read(kioskMediaStoreProvider);
+    final src = await Directory.systemTemp.createTemp('kiosk_src');
+    final idle = await store.add(await File('${src.path}/promo.mp4').writeAsBytes(List.filled(64, 1)));
+    final dineIn = await store.add(await File('${src.path}/salle.jpg').writeAsBytes(List.filled(32, 2)));
+    await src.delete(recursive: true);
+    await container.read(kioskProfileProvider.notifier).save(const KioskProfile(enabled: true)
+        .withTemplate(KioskTemplate.signature)
+        .copyWith(
+          // The kiosk's contract test still pins the old default primary.
+          primaryColor: '#E63946',
+          backgroundColor: () => '#101214',
+          logoHeader: 'center',
+          logoSize: 'large',
+          idleLayout: 'split',
+          askCustomerName: true,
+          orderTypeImages: {'DINE_IN': dineIn},
+          media: [
+            KioskMedia(type: 'video', url: idle),
+            const KioskMedia(type: 'image', url: 'https://example.com/menu.jpg', durationSeconds: 10),
+          ],
+        ));
+
     await get('/health', 'health');
     await get('/config', 'config');
     final catalogue = await get('/catalogue', 'catalogue');
@@ -391,5 +419,152 @@ void main() {
         await File('$dir/${e.key}.json').writeAsString(const JsonEncoder.withIndent('  ').convert(e.value));
       }
     }
+  });
+
+  test('the config carries the look: template, colours, logo, idle screen, order-type photos', () async {
+    final token = await pair();
+    final store = container.read(kioskMediaStoreProvider);
+    final src = await Directory.systemTemp.createTemp('kiosk_src');
+    final photo = await store.add(await File('${src.path}/Emporter.PNG').writeAsBytes([1, 2, 3]));
+    await src.delete(recursive: true);
+    expect(photo, matches(RegExp(r'^/kiosk/v1/assets/media/[a-f0-9]{16}\.png$')));
+
+    await container.read(kioskProfileProvider.notifier).save(const KioskProfile(enabled: true)
+        .withTemplate(KioskTemplate.bistro)
+        .copyWith(
+          textColor: () => '#222222',
+          logoIdle: 'top',
+          logoShowName: false,
+          idleVideoSound: true,
+          idleShowWelcome: false,
+          orderTypeImages: {'TAKE_AWAY': photo},
+        ));
+    final r = await http.get(url('/config'), headers: auth(token));
+    expect(r.statusCode, 200);
+    final theme = (jsonDecode(r.body) as Map)['theme'] as Map;
+    expect(theme['template'], 'bistro');
+    expect(theme['mode'], 'light');
+    expect(theme['primaryColor'], '#B5452B');
+    expect(theme['accentColor'], '#2F5D50');
+    expect(theme['textColor'], '#222222');
+    // Unset overrides and the template's corners are left out.
+    expect(theme.containsKey('backgroundColor'), isFalse);
+    expect(theme.containsKey('surfaceColor'), isFalse);
+    expect(theme.containsKey('corners'), isFalse);
+    expect(theme['logo'], {'idle': 'top', 'header': 'start', 'size': 'medium', 'showName': false});
+    expect(theme['idle'], {'layout': 'fullscreen', 'videoSound': true, 'showWelcome': false});
+    expect(theme['orderTypes'], {'TAKE_AWAY': {'imagePath': photo}});
+    // The old keys are still there.
+    expect(theme['productCardStyle'], 'large');
+    expect(theme['categoryLayout'], 'side');
+  });
+
+  test('uploaded media is served without auth, cacheable, with byte ranges', () async {
+    final store = container.read(kioskMediaStoreProvider);
+    final src = await Directory.systemTemp.createTemp('kiosk_src');
+    final bytes = List<int>.generate(1000, (i) => i % 256);
+    final path = await store.add(await File('${src.path}/loop.mp4').writeAsBytes(bytes));
+    // The same content twice is one file.
+    expect(await store.add(await File('${src.path}/copy.MP4').writeAsBytes(bytes)), path);
+    await src.delete(recursive: true);
+    final media = Uri.parse('http://127.0.0.1:$port$path');
+
+    final whole = await http.get(media);
+    expect(whole.statusCode, 200);
+    expect(whole.bodyBytes, bytes);
+    expect(whole.headers['content-type'], 'video/mp4');
+    expect(whole.headers['content-length'], '1000');
+    expect(whole.headers['cache-control'], 'public, max-age=31536000, immutable');
+    expect(whole.headers['accept-ranges'], 'bytes');
+
+    final part = await http.get(media, headers: {'Range': 'bytes=100-199'});
+    expect(part.statusCode, 206);
+    expect(part.headers['content-range'], 'bytes 100-199/1000');
+    expect(part.bodyBytes, bytes.sublist(100, 200));
+
+    final tail = await http.get(media, headers: {'Range': 'bytes=-10'});
+    expect(tail.statusCode, 206);
+    expect(tail.bodyBytes, bytes.sublist(990));
+
+    final open = await http.get(media, headers: {'Range': 'bytes=900-'});
+    expect(open.statusCode, 206);
+    expect(open.headers['content-range'], 'bytes 900-999/1000');
+
+    expect((await http.get(media, headers: {'Range': 'bytes=5000-'})).statusCode, 416);
+    expect((await http.get(media, headers: {'Range': 'nonsense'})).statusCode, 200);
+
+    for (final bad in ['nothere0000000000.mp4', '0123456789abcdef.exe', '..%2Fsqd.db', '0123456789abcdef.png']) {
+      final r = await http.get(url('/assets/media/$bad'));
+      expect(r.statusCode, 404, reason: bad);
+      expect(jsonDecode(r.body)['error'], 'NOT_FOUND');
+    }
+  });
+
+  test('saving prunes uploads the profile no longer points at', () async {
+    final store = container.read(kioskMediaStoreProvider);
+    final src = await Directory.systemTemp.createTemp('kiosk_src');
+    final kept = await store.add(await File('${src.path}/a.jpg').writeAsBytes([1]));
+    final dropped = await store.add(await File('${src.path}/b.jpg').writeAsBytes([2]));
+    await src.delete(recursive: true);
+    final profile = KioskProfile(media: [KioskMedia(type: 'image', url: kept)]);
+    expect(profile.mediaFileNames, {KioskMediaStore.nameOf(kept)});
+    expect(await store.prune(profile.mediaFileNames), 1);
+    expect(await store.file(KioskMediaStore.nameOf(kept)!), isNotNull);
+    expect(await store.file(KioskMediaStore.nameOf(dropped)!), isNull);
+  });
+
+  test('profile JSON round-trips, and a profile saved before the look settings still loads', () {
+    final full = const KioskProfile()
+        .withTemplate(KioskTemplate.express)
+        .copyWith(
+          surfaceColor: () => '#F3F3F3',
+          corners: () => 'round',
+          logoIdle: 'hidden',
+          logoHeader: 'center',
+          logoSize: 'small',
+          logoShowName: false,
+          idleLayout: 'split',
+          idleVideoSound: true,
+          idleShowWelcome: false,
+          orderTypeImages: {'DINE_IN': '/kiosk/v1/assets/media/0123456789abcdef.jpg'},
+        );
+    expect(KioskProfile.fromJson(jsonDecode(jsonEncode(full.toJson())) as Map<String, dynamic>).toJson(),
+        full.toJson());
+
+    final old = KioskProfile.fromJson({
+      'enabled': true,
+      'primaryColor': '#123456',
+      'themeMode': 'dark',
+      'media': [{'type': 'image', 'url': 'https://x/y.jpg'}],
+    });
+    expect(old.template, 'essential');
+    expect(old.primaryColor, '#123456');
+    expect(old.themeMode, 'dark');
+    expect(old.accentColor, isNull);
+    expect(old.corners, isNull);
+    expect(old.logoIdle, 'center');
+    expect(old.logoHeader, 'start');
+    expect(old.logoSize, 'medium');
+    expect(old.logoShowName, isTrue);
+    expect(old.idleLayout, 'fullscreen');
+    expect(old.idleVideoSound, isFalse);
+    expect(old.idleShowWelcome, isTrue);
+    expect(old.orderTypeImages, isEmpty);
+
+    // Garbage is dropped, not trusted.
+    final junk = KioskProfile.fromJson({
+      'template': 'neon',
+      'accentColor': 'red',
+      'corners': 'wavy',
+      'logoIdle': 'left',
+      'idleLayout': 'grid',
+      'orderTypeImages': {'DELIVERY': '/x.jpg', 'DINE_IN': 5},
+    });
+    expect(junk.template, 'essential');
+    expect(junk.accentColor, isNull);
+    expect(junk.corners, isNull);
+    expect(junk.logoIdle, 'center');
+    expect(junk.idleLayout, 'fullscreen');
+    expect(junk.orderTypeImages, isEmpty);
   });
 }

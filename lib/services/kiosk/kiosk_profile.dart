@@ -6,6 +6,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../providers/database_providers.dart' show sharedPreferencesProvider;
 
+/// Where uploaded kiosk media is served (see KioskMediaStore).
+const kioskMediaPathPrefix = '/kiosk/v1/assets/media/';
+
 /// One item of the idle-screen loop.
 class KioskMedia {
   /// `image` or `video`.
@@ -29,6 +32,29 @@ class KioskMedia {
         url: (j['url'] as String?) ?? '',
         durationSeconds: (j['durationSeconds'] as num?)?.toInt() ?? 8,
       );
+}
+
+/// A starting look for the kiosk. Picking one in the till's dialog sets the
+/// mode, colours and corners below; the kiosk carries the same table to fill
+/// in whatever the profile leaves unset.
+class KioskTemplate {
+  final String id;
+  final String mode;
+  final String primaryColor;
+  final String accentColor;
+  final String corners;
+
+  const KioskTemplate(this.id, this.mode, this.primaryColor, this.accentColor, this.corners);
+
+  static const essential = KioskTemplate('essential', 'light', '#1F3A5F', '#E0A526', 'soft');
+  static const signature = KioskTemplate('signature', 'dark', '#C8A96A', '#C8A96A', 'sharp');
+  static const bistro = KioskTemplate('bistro', 'light', '#B5452B', '#2F5D50', 'round');
+  static const express = KioskTemplate('express', 'light', '#D62828', '#FFB703', 'soft');
+
+  static const all = [essential, signature, bistro, express];
+
+  static KioskTemplate of(String id) =>
+      all.firstWhere((t) => t.id == id, orElse: () => essential);
 }
 
 /// How every kiosk paired with this till behaves and looks.
@@ -78,6 +104,39 @@ class KioskProfile {
   final bool showDescriptions;
   final bool showPrepTime;
 
+  /// One of [KioskTemplate.all]'s ids.
+  final String template;
+
+  /// Optional `#RRGGBB` overrides; null = the template's own.
+  final String? accentColor;
+  final String? backgroundColor;
+  final String? surfaceColor;
+  final String? textColor;
+
+  /// `sharp`, `soft` or `round`; null = the template's.
+  final String? corners;
+
+  /// Logo on the idle screen: `center`, `top` or `hidden`.
+  final String logoIdle;
+
+  /// Logo in the ordering screens' header: `start`, `center` or `hidden`.
+  final String logoHeader;
+
+  /// `small`, `medium` or `large`.
+  final String logoSize;
+
+  /// The business name next to (or instead of) the logo.
+  final bool logoShowName;
+
+  /// Idle screen: `fullscreen` (media edge to edge) or `split` (media above a
+  /// brand panel).
+  final String idleLayout;
+  final bool idleVideoSound;
+  final bool idleShowWelcome;
+
+  /// A photo per order type: `{'DINE_IN': '/kiosk/v1/assets/media/…'}`.
+  final Map<String, String> orderTypeImages;
+
   final List<KioskMedia> media;
 
   final bool printCustomerTicket;
@@ -105,12 +164,49 @@ class KioskProfile {
     this.categoryLayout = 'side',
     this.showDescriptions = true,
     this.showPrepTime = false,
+    this.template = 'essential',
+    this.accentColor,
+    this.backgroundColor,
+    this.surfaceColor,
+    this.textColor,
+    this.corners,
+    this.logoIdle = 'center',
+    this.logoHeader = 'start',
+    this.logoSize = 'medium',
+    this.logoShowName = true,
+    this.idleLayout = 'fullscreen',
+    this.idleVideoSound = false,
+    this.idleShowWelcome = true,
+    this.orderTypeImages = const {},
     this.media = const [],
     this.printCustomerTicket = true,
   });
 
   static const allOrderTypes = ['DINE_IN', 'TAKE_AWAY'];
   static const allLanguages = ['fr', 'ar', 'en'];
+  static const allCorners = ['sharp', 'soft', 'round'];
+  static const allLogoIdle = ['center', 'top', 'hidden'];
+  static const allLogoHeader = ['start', 'center', 'hidden'];
+  static const allLogoSizes = ['small', 'medium', 'large'];
+  static const allIdleLayouts = ['fullscreen', 'split'];
+
+  /// This profile with [t]'s mode, colours and corners, overrides cleared.
+  KioskProfile withTemplate(KioskTemplate t) => copyWith(
+        template: t.id,
+        themeMode: t.mode,
+        primaryColor: t.primaryColor,
+        accentColor: () => t.accentColor,
+        backgroundColor: () => null,
+        surfaceColor: () => null,
+        textColor: () => null,
+        corners: () => null,
+      );
+
+  /// Every uploaded file this profile points at (`<hash>.<ext>`).
+  Set<String> get mediaFileNames => {
+        for (final url in [...media.map((m) => m.url), ...orderTypeImages.values])
+          if (url.startsWith(kioskMediaPathPrefix)) url.substring(kioskMediaPathPrefix.length),
+      };
 
   KioskProfile copyWith({
     bool? enabled,
@@ -135,6 +231,20 @@ class KioskProfile {
     String? categoryLayout,
     bool? showDescriptions,
     bool? showPrepTime,
+    String? template,
+    String? Function()? accentColor,
+    String? Function()? backgroundColor,
+    String? Function()? surfaceColor,
+    String? Function()? textColor,
+    String? Function()? corners,
+    String? logoIdle,
+    String? logoHeader,
+    String? logoSize,
+    bool? logoShowName,
+    String? idleLayout,
+    bool? idleVideoSound,
+    bool? idleShowWelcome,
+    Map<String, String>? orderTypeImages,
     List<KioskMedia>? media,
     bool? printCustomerTicket,
   }) =>
@@ -162,6 +272,21 @@ class KioskProfile {
         categoryLayout: categoryLayout ?? this.categoryLayout,
         showDescriptions: showDescriptions ?? this.showDescriptions,
         showPrepTime: showPrepTime ?? this.showPrepTime,
+        template: template ?? this.template,
+        accentColor: accentColor != null ? accentColor() : this.accentColor,
+        backgroundColor:
+            backgroundColor != null ? backgroundColor() : this.backgroundColor,
+        surfaceColor: surfaceColor != null ? surfaceColor() : this.surfaceColor,
+        textColor: textColor != null ? textColor() : this.textColor,
+        corners: corners != null ? corners() : this.corners,
+        logoIdle: logoIdle ?? this.logoIdle,
+        logoHeader: logoHeader ?? this.logoHeader,
+        logoSize: logoSize ?? this.logoSize,
+        logoShowName: logoShowName ?? this.logoShowName,
+        idleLayout: idleLayout ?? this.idleLayout,
+        idleVideoSound: idleVideoSound ?? this.idleVideoSound,
+        idleShowWelcome: idleShowWelcome ?? this.idleShowWelcome,
+        orderTypeImages: orderTypeImages ?? this.orderTypeImages,
         media: media ?? this.media,
         printCustomerTicket: printCustomerTicket ?? this.printCustomerTicket,
       );
@@ -189,6 +314,20 @@ class KioskProfile {
         'categoryLayout': categoryLayout,
         'showDescriptions': showDescriptions,
         'showPrepTime': showPrepTime,
+        'template': template,
+        if (accentColor != null) 'accentColor': accentColor,
+        if (backgroundColor != null) 'backgroundColor': backgroundColor,
+        if (surfaceColor != null) 'surfaceColor': surfaceColor,
+        if (textColor != null) 'textColor': textColor,
+        if (corners != null) 'corners': corners,
+        'logoIdle': logoIdle,
+        'logoHeader': logoHeader,
+        'logoSize': logoSize,
+        'logoShowName': logoShowName,
+        'idleLayout': idleLayout,
+        'idleVideoSound': idleVideoSound,
+        'idleShowWelcome': idleShowWelcome,
+        'orderTypeImages': orderTypeImages,
         'media': [for (final m in media) m.toJson()],
         'printCustomerTicket': printCustomerTicket,
       };
@@ -205,6 +344,9 @@ class KioskProfile {
           }
         : const {};
     int integer(Object? v, int fallback) => (v as num?)?.toInt() ?? fallback;
+    String oneOf(Object? v, List<String> allowed, String fallback) =>
+        v is String && allowed.contains(v) ? v : fallback;
+    String? hex(Object? v) => _isHex(v) ? v as String : null;
 
     final types = strings(j['orderTypes'], d.orderTypes)
         .where(allOrderTypes.contains)
@@ -243,6 +385,24 @@ class KioskProfile {
       categoryLayout: j['categoryLayout'] == 'top' ? 'top' : 'side',
       showDescriptions: j['showDescriptions'] != false,
       showPrepTime: j['showPrepTime'] == true,
+      template: oneOf(j['template'],
+          [for (final t in KioskTemplate.all) t.id], d.template),
+      accentColor: hex(j['accentColor']),
+      backgroundColor: hex(j['backgroundColor']),
+      surfaceColor: hex(j['surfaceColor']),
+      textColor: hex(j['textColor']),
+      corners: allCorners.contains(j['corners']) ? j['corners'] as String : null,
+      logoIdle: oneOf(j['logoIdle'], allLogoIdle, d.logoIdle),
+      logoHeader: oneOf(j['logoHeader'], allLogoHeader, d.logoHeader),
+      logoSize: oneOf(j['logoSize'], allLogoSizes, d.logoSize),
+      logoShowName: j['logoShowName'] != false,
+      idleLayout: oneOf(j['idleLayout'], allIdleLayouts, d.idleLayout),
+      idleVideoSound: j['idleVideoSound'] == true,
+      idleShowWelcome: j['idleShowWelcome'] != false,
+      orderTypeImages: {
+        for (final e in texts(j['orderTypeImages']).entries)
+          if (allOrderTypes.contains(e.key)) e.key: e.value,
+      },
       media: j['media'] is List
           ? [
               for (final m in (j['media'] as List).whereType<Map>())
@@ -335,6 +495,29 @@ Map<String, dynamic> kioskConfigBody({
       'categoryLayout': profile.categoryLayout,
       'showDescriptions': profile.showDescriptions,
       'showPrepTime': profile.showPrepTime,
+      'template': profile.template,
+      if (profile.accentColor != null) 'accentColor': profile.accentColor,
+      if (profile.backgroundColor != null)
+        'backgroundColor': profile.backgroundColor,
+      if (profile.surfaceColor != null) 'surfaceColor': profile.surfaceColor,
+      if (profile.textColor != null) 'textColor': profile.textColor,
+      if (profile.corners != null) 'corners': profile.corners,
+      'logo': {
+        'idle': profile.logoIdle,
+        'header': profile.logoHeader,
+        'size': profile.logoSize,
+        'showName': profile.logoShowName,
+      },
+      'idle': {
+        'layout': profile.idleLayout,
+        'videoSound': profile.idleVideoSound,
+        'showWelcome': profile.idleShowWelcome,
+      },
+      'orderTypes': {
+        for (final type in profile.orderTypes)
+          if (profile.orderTypeImages[type] != null)
+            type: {'imagePath': profile.orderTypeImages[type]},
+      },
     },
     'media': [for (final m in profile.media) m.toJson()],
     'printing': {'printCustomerTicket': profile.printCustomerTicket},
