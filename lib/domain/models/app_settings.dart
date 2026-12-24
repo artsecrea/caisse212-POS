@@ -1,7 +1,7 @@
 // Category display mode enum
 enum CategoryDisplayMode {
-  topBar,    // Categories in top bar, products below (default)
-  fullPage,  // Categories shown as full page grid, then products after selection
+  topBar,    // Categories in top bar, products below
+  fullPage,  // Categories shown as full page grid, then products after selection (default)
 }
 
 /// How the option groups are laid out inside the product modification
@@ -549,7 +549,7 @@ class AppSettings {
     this.loggingLanguage = 'en',
     this.cashierDefaultPermissions = const [],
     this.defaultOrderType = 'DINE_IN',
-    this.showProductImages = true,
+    this.showProductImages = false,
     this.defaultOrderStatus = 'COMPLETED',
     this.defaultKdsState = 'PENDING',
     this.kitchenTargetMinutes = 20,
@@ -557,7 +557,7 @@ class AppSettings {
     this.printWaiterPaper = true,
     this.waiterKdsBatchSeconds = 12,
     this.paidOrderDefaultStatus = 'COMPLETED',
-    this.categoryDisplayMode = CategoryDisplayMode.topBar,
+    this.categoryDisplayMode = CategoryDisplayMode.fullPage,
     this.componentGroupDisplayMode = ComponentGroupDisplayMode.list,
     this.currency = 'DH',
     this.showTableButton = true,
@@ -602,7 +602,7 @@ class AppSettings {
       'pay',
       'proceed',
     ],
-    this.actionButtonAlignment = ActionButtonAlignment.left,
+    this.actionButtonAlignment = ActionButtonAlignment.center,
     this.autoSyncOnline = true,
     this.bulkSyncSize = 50,
     this.autoSyncDurationMinutes = 5,
@@ -1157,7 +1157,7 @@ class AppSettings {
               .toList() ??
           const [],
       defaultOrderType: json['defaultOrderType'] as String? ?? 'DINE_IN',
-      showProductImages: json['showProductImages'] as bool? ?? true,
+      showProductImages: json['showProductImages'] as bool? ?? false,
       defaultOrderStatus: json['defaultOrderStatus'] as String? ?? 'COMPLETED',
       defaultKdsState: json['defaultKdsState'] as String? ?? 'PENDING',
       kitchenTargetMinutes: json['kitchenTargetMinutes'] as int? ?? 20,
@@ -1168,13 +1168,13 @@ class AppSettings {
       paidOrderDefaultStatus: json['paidOrderDefaultStatus'] as String? ?? 'COMPLETED',
       categoryDisplayMode: CategoryDisplayMode.values.firstWhere(
         (e) => e.name == json['categoryDisplayMode'],
-        orElse: () => CategoryDisplayMode.topBar,
+        orElse: () => CategoryDisplayMode.fullPage,
       ),
       componentGroupDisplayMode: ComponentGroupDisplayMode.values.firstWhere(
         (e) => e.name == json['componentGroupDisplayMode'],
         orElse: () => ComponentGroupDisplayMode.list,
       ),
-      currency: json['currency'] as String? ?? '\$',
+      currency: json['currency'] as String? ?? 'DH',
       showTableButton: json['showTableButton'] as bool? ?? true,
       showCustomerButton: json['showCustomerButton'] as bool? ?? false,
       showCommercialButton: json['showCommercialButton'] as bool? ?? false,
@@ -1219,7 +1219,7 @@ class AppSettings {
       ],
       actionButtonAlignment: ActionButtonAlignment.values.firstWhere(
         (e) => e.name == json['actionButtonAlignment'],
-        orElse: () => ActionButtonAlignment.left,
+        orElse: () => ActionButtonAlignment.center,
       ),
       autoSyncOnline: json['autoSyncOnline'] as bool? ?? true,
       bulkSyncSize: json['bulkSyncSize'] as int? ?? 50,

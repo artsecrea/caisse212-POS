@@ -194,7 +194,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
     final categoryModeStr = _prefs.getString(SettingsKeys.categoryDisplayMode);
     final categoryMode = CategoryDisplayMode.values.firstWhere(
       (e) => e.name == categoryModeStr,
-      orElse: () => CategoryDisplayMode.topBar,
+      orElse: () => CategoryDisplayMode.fullPage,
     );
 
     final componentGroupModeStr =
@@ -375,7 +375,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       bulkSyncSize: _prefs.getInt(SettingsKeys.bulkSyncSize) ?? 50,
       autoSyncDurationMinutes: _prefs.getInt(SettingsKeys.autoSyncDurationMinutes) ?? 5,
       defaultOrderType: _prefs.getString(SettingsKeys.defaultOrderType) ?? 'DINE_IN',
-      showProductImages: _prefs.getBool(SettingsKeys.showProductImages) ?? true,
+      showProductImages: _prefs.getBool(SettingsKeys.showProductImages) ?? false,
       defaultOrderStatus: _safeDefaultStatus(
           _prefs.getString(SettingsKeys.defaultOrderStatus)),
       defaultKdsState: _safeKdsState(
@@ -392,7 +392,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           _prefs.getString(SettingsKeys.paidOrderDefaultStatus)),
       categoryDisplayMode: categoryMode,
       componentGroupDisplayMode: componentGroupMode,
-      currency: _prefs.getString(SettingsKeys.currency) ?? '\$',
+      currency: _prefs.getString(SettingsKeys.currency) ?? 'DH',
       showTableButton: _prefs.getBool(SettingsKeys.showTableButton) ?? true,
       showCustomerButton: _prefs.getBool(SettingsKeys.showCustomerButton) ?? false,
       showCommercialButton: _prefs.getBool(SettingsKeys.showCommercialButton) ?? false,
@@ -420,7 +420,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       actionButtonAlignment: ActionButtonAlignment.values.firstWhere(
         (e) =>
             e.name == _prefs.getString(SettingsKeys.actionButtonAlignment),
-        orElse: () => ActionButtonAlignment.left,
+        orElse: () => ActionButtonAlignment.center,
       ),
       syncUnpaidOrders: _prefs.getBool(SettingsKeys.syncUnpaidOrders) ?? true,
       orderPanelOnRight: _prefs.getBool(SettingsKeys.orderPanelOnRight) ?? false,

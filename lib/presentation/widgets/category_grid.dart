@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../providers/database_providers.dart';
 import '../../providers/settings_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../utils/app_localizations.dart';
 import 'overlay_label_strip.dart';
 
 /// A grid view for displaying categories in full-page mode
@@ -51,7 +52,8 @@ class CategoryGrid extends ConsumerWidget {
             itemBuilder: (context, index) {
               if (index == 0) {
                 return _CategoryCard(
-                  name: 'All Products',
+                  name: AppLocalizations.of(context)?.translate('all_products') ??
+                      'All Products',
                   imageUrl: null,
                   showImage: showImages,
                   overlayLabel: overlayLabels,

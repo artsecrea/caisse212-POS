@@ -5,6 +5,7 @@ import '../../providers/settings_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../domain/models/app_settings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../utils/app_localizations.dart';
 
 class CategorySelector extends ConsumerWidget {
   const CategorySelector({Key? key}) : super(key: key);
@@ -97,13 +98,17 @@ class CategorySelector extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: categoriesAsync.when(
         data: (categories) {
-          String selectedCategoryName = 'All Categories';
+          final l10n = AppLocalizations.of(context);
+          String selectedCategoryName =
+              l10n?.translate('all_categories') ?? 'All Categories';
 
           if (selectedCategory != null && categories.isNotEmpty) {
             if (selectedCategory == kFavoritesCategoryId) {
-              selectedCategoryName = '★ Favorites';
+              selectedCategoryName =
+                  '★ ${l10n?.translate('favorites') ?? 'Favorites'}';
             } else if (selectedCategory == -1) {
-              selectedCategoryName = 'All Products';
+              selectedCategoryName =
+                  l10n?.translate('all_products') ?? 'All Products';
             } else {
               final foundCategory = categories.where((c) => c.id == selectedCategory).firstOrNull;
               if (foundCategory != null) {
@@ -133,7 +138,7 @@ class CategorySelector extends ConsumerWidget {
                         Icon(Icons.arrow_back, size: 20, color: Theme.of(context).colorScheme.onSurface),
                         const SizedBox(width: 4),
                         Text(
-                          'Back',
+                          l10n?.translate('back') ?? 'Back',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             color: Theme.of(context).colorScheme.onSurface,

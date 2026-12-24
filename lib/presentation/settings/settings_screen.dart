@@ -3779,10 +3779,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }) {
     final l10n = AppLocalizations.of(context)!;
     final currencies = [
+      {'symbol': 'DH', 'name': l10n.translate('moroccan_dirham')},
+      {'symbol': 'QAR', 'name': l10n.translate('qatari_riyal')},
       {'symbol': '\$', 'name': l10n.translate('us_dollar')},
       {'symbol': '€', 'name': l10n.translate('euro')},
       {'symbol': '£', 'name': l10n.translate('british_pound')},
-      {'symbol': 'DH', 'name': l10n.translate('moroccan_dirham')},
       {'symbol': '₹', 'name': l10n.translate('indian_rupee')},
       {'symbol': '¥', 'name': l10n.translate('japanese_yen')},
       {'symbol': 'CHF', 'name': l10n.translate('swiss_franc')},

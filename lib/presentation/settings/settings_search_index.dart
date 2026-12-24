@@ -164,6 +164,7 @@ const Map<int, List<String>> kSettingsSearchIndex = {
     'indian_rupee',
     'japanese_yen',
     'moroccan_dirham',
+    'qatari_riyal',
     'select_currency',
     'select_currency_display',
     'south_african_rand',

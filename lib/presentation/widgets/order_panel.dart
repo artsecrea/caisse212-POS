@@ -1975,9 +1975,12 @@ class OrderPanel extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        l10n.translate('subtotal'),
-                        style: const TextStyle(fontSize: 12),
+                      Flexible(
+                        child: Text(
+                          l10n.translate('subtotal'),
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
                       Text(
                         currencyFormatter.format(currentOrder.subtotal),
@@ -1992,22 +1995,27 @@ class OrderPanel extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.percent,
-                            size: 12,
-                            color: Colors.orange[700],
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '${l10n.translate('discount')} (${currentOrder.discountPercentage.toStringAsFixed(0)}%):',
-                            style: TextStyle(
+                      Flexible(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.percent,
+                              size: 12,
                               color: Colors.orange[700],
-                              fontSize: 12,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                '${l10n.translate('discount')} (${currentOrder.discountPercentage.toStringAsFixed(0)}%):',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.orange[700],
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       Text(
                         '-${currencyFormatter.format(currentOrder.discountAmount)}',
@@ -2024,9 +2032,12 @@ class OrderPanel extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        '${l10n.translate('subtotal')}:',
-                        style: const TextStyle(fontSize: 12),
+                      Flexible(
+                        child: Text(
+                          '${l10n.translate('subtotal')}:',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
                       ),
                       Text(
                         currencyFormatter.format(currentOrder.subtotal),
@@ -2042,9 +2053,12 @@ class OrderPanel extends ConsumerWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      '${l10n.translate('tax')}:',
-                      style: const TextStyle(fontSize: 12),
+                    Flexible(
+                      child: Text(
+                        '${l10n.translate('tax')}:',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     Text(
                       currencyFormatter.format(currentOrder.tax),
@@ -2069,22 +2083,27 @@ class OrderPanel extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.delivery_dining,
-                            size: 13,
-                            color: Colors.blue[700],
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            '${l10n.translate('delivery_fee')}:',
-                            style: TextStyle(
-                              fontSize: 12,
+                      Flexible(
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.delivery_dining,
+                              size: 13,
                               color: Colors.blue[700],
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                '${l10n.translate('delivery_fee')}:',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.blue[700],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       Text(
                         currentOrder.deliveryFeeAmount > 0
