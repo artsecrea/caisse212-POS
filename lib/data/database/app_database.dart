@@ -2,9 +2,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' hide Column;
 // Used by generated code: order_products.line_uid's clientDefault.
 import '../../utils/line_uid.dart';
-import 'package:drift/native.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:path/path.dart' as p;
+import '../../platform/db_connection.dart';
 
 import 'tables/category_table.dart';
 import 'tables/floor_plan_table.dart';
@@ -55,7 +53,6 @@ import 'tables/expense_table.dart';
 import 'tables/sales_channel_table.dart';
 import 'tables/cart_void_table.dart';
 import 'tables/user_cart_table.dart';
-import '../../utils/pos_log.dart';
 
 part 'app_database.g.dart';
 
@@ -1307,41 +1304,8 @@ class AppDatabase extends _$AppDatabase {
         OrderNumberCountersCompanion.insert(scope: scope, seq: const Value(0)));
   }
 
-  static LazyDatabase _openConnection() {
-    return LazyDatabase(() async {
-      try {
-        final dbFolder = await getApplicationDocumentsDirectory();
-        final file = File(p.join(dbFolder.path, dbName));
-
-        // Ensure directory exists
-        if (!await dbFolder.exists()) {
-          await dbFolder.create(recursive: true);
-        }
-        posLog(">>>>>>>>"+dbFolder.path);
-
-        openedFile = file;
-        return NativeDatabase.createInBackground(file);
-      } catch (e) {
-        // Fallback: try using executable directory on Windows
-        if (Platform.isWindows) {
-          try {
-            final exePath = Platform.resolvedExecutable;
-            final exeDir = File(exePath).parent.path;
-            final dataDir = Directory(p.join(exeDir, 'data'));
-            if (!await dataDir.exists()) {
-              await dataDir.create(recursive: true);
-            }
-            final file = File(p.join(dataDir.path, dbName));
-            openedFile = file;
-            return NativeDatabase.createInBackground(file);
-          } catch (e2) {
-            rethrow;
-          }
-        }
-        rethrow;
-      }
-    });
-  }
+  static QueryExecutor _openConnection() =>
+      openAppConnection(dbName, (file) => openedFile = file);
 }
 
 // flutter build runner build --delete-conflicting-outputs

@@ -10,7 +10,7 @@ import 'package:caisse212/providers/settings_provider.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_thermal_printer/flutter_thermal_printer.dart';
+import 'package:caisse212/platform/thermal_printer.dart';
 import 'package:flutter_thermal_printer/utils/printer.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1211,6 +1211,13 @@ class PrintingService {
   /// catalogue is read from [databaseForTesting] when there is no ref.
   @visibleForTesting
   void Function(PrinterPurpose purpose, List<int> bytes)? dispatchForTesting;
+
+  /// Web demo: tickets go here (and are shown on screen) instead of to a
+  /// printer, which a browser cannot reach.
+  void Function(PrinterPurpose purpose, List<int> bytes)? screenSink;
+
+  void Function(PrinterPurpose purpose, List<int> bytes)? get _sink =>
+      dispatchForTesting ?? screenSink;
   @visibleForTesting
   AppDatabase? databaseForTesting;
 
@@ -1227,7 +1234,7 @@ class PrintingService {
   /// [_ensurePrinterConnectedRaw] plus failure reporting.
   Future<bool> _ensurePrinterConnected(PrinterPurpose purpose,
       {_KdsTarget? kdsOverride}) async {
-    if (dispatchForTesting != null) return true;
+    if (_sink != null) return true;
     final ok = await _ensurePrinterConnectedRaw(purpose, kdsOverride: kdsOverride);
     if (!ok) {
       final name = kdsOverride?.name ??
@@ -1261,8 +1268,9 @@ class PrintingService {
   }) async {
     // Empty sends are reachability probes and must stay empty.
     if (init && bytes.isNotEmpty) bytes = [...escInit, ...bytes];
-    if (dispatchForTesting != null) {
-      dispatchForTesting!(purpose, bytes);
+    final sink = _sink;
+    if (sink != null) {
+      sink(purpose, bytes);
       return true;
     }
     final ok =

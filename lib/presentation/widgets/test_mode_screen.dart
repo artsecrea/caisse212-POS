@@ -20,6 +20,7 @@ import '../../services/daily_summary_service.dart';
 import '../../utils/escpos_text.dart';
 import 'subscription_notice.dart';
 import 'token_debug_panel.dart';
+import '../../platform/app_platform.dart';
 
 /// Bench for server-driven states that are slow or impossible to produce on
 /// demand: a subscription two weeks from its end, an SSE command arriving.
@@ -137,9 +138,9 @@ class _TestModeScreenState extends ConsumerState<TestModeScreen> {
   /// Desktop when there is one (where the activity-log export goes too), else
   /// the app documents folder.
   Future<Directory> _exportDir() async {
-    final home = Platform.isWindows
-        ? Platform.environment['USERPROFILE']
-        : Platform.environment['HOME'];
+    final home = AppPlatform.isWindows
+        ? AppPlatform.environment['USERPROFILE']
+        : AppPlatform.environment['HOME'];
     if (home != null && home.isNotEmpty) {
       final desktop = Directory(p.join(home, 'Desktop'));
       if (await desktop.exists()) return desktop;

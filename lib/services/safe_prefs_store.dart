@@ -9,6 +9,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'prefs_recovery_service.dart';
+import '../platform/app_platform.dart';
 
 /// The desktop settings store, replacing the shared_preferences plugin's own
 /// on Windows and Linux. Same file, same JSON, but it closes the ways the
@@ -51,7 +52,7 @@ class SafePrefsStore extends SharedPreferencesStorePlatform {
   /// Takes over from the plugin. Run after [PrefsRecoveryService.repair] and
   /// before the first `SharedPreferences.getInstance()`.
   static Future<void> install() async {
-    if (!(Platform.isWindows || Platform.isLinux)) return;
+    if (!(AppPlatform.isWindows || AppPlatform.isLinux)) return;
     final dir = await getApplicationSupportDirectory();
     SharedPreferencesStorePlatform.instance = SafePrefsStore(dir.path);
   }

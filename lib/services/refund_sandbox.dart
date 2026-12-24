@@ -1,5 +1,5 @@
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
+import '../platform/db_connection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/database/app_database.dart';
@@ -83,7 +83,7 @@ class RefundSandbox {
     required PrintingService printing,
     required SharedPreferences prefs,
   }) async {
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final db = AppDatabase.forTesting(openMemoryConnection());
     final checks = <SandboxCheck>[];
     void check(String label, bool ok, String detail) =>
         checks.add(SandboxCheck(label, ok, detail));

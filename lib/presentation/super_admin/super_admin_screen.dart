@@ -1,4 +1,3 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +11,7 @@ import '../../utils/app_localizations.dart';
 import '../../utils/snackbar_helper.dart';
 import '../widgets/adaptive_text_field.dart';
 import 'diagnostics_panel.dart';
+import '../../platform/app_platform.dart';
 
 /// Manages the machine's own sign-in accounts (Windows / Ubuntu): create
 /// them, reset their passwords, and lock down what a till cashier can change.
@@ -248,7 +248,7 @@ class _SuperAdminScreenState extends State<SuperAdminScreen>
                   children: [
                     _StatusBar(
                       elevated: data.elevated,
-                      onSetupShared: Platform.isLinux &&
+                      onSetupShared: AppPlatform.isLinux &&
                               SharedStorage.active == null
                           ? _setupLinuxShared
                           : null,
@@ -482,7 +482,7 @@ class _OsAccountEditorDialogState extends State<OsAccountEditorDialog> {
     final name = _name.text.trim();
     if (_isNew) {
       final pattern =
-          Platform.isLinux ? kLinuxAccountNamePattern : kOsAccountNamePattern;
+          AppPlatform.isLinux ? kLinuxAccountNamePattern : kOsAccountNamePattern;
       if (!pattern.hasMatch(name)) return l10n.translate('os_invalid_name');
       if (_fullName.text.contains(':')) return l10n.translate('os_invalid_name');
       if (_password.text.isEmpty) return l10n.translate('password_required');

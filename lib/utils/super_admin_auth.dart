@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import '../platform/app_platform.dart';
 
 /// Taps on the caisse logo that open the super admin prompt.
 const int kSuperAdminTapCount = 20;
@@ -9,7 +10,7 @@ const Duration kSuperAdminTapWindow = Duration(seconds: 2);
 
 /// Super admin mode exists on the desktop tills only.
 bool get superAdminPlatformSupported =>
-    Platform.isWindows || Platform.isLinux;
+    AppPlatform.isWindows || AppPlatform.isLinux;
 
 /// Today's code: the local date as `yyyyMMdd` followed by `101169` (owner's
 /// rule, 2026-12-12). It is at once the super admin code, the master password

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_thermal_printer/utils/printer.dart';
@@ -8,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../services/diagnostics_service.dart';
 import '../../services/printing_service.dart';
 import '../../utils/app_localizations.dart';
+import '../../platform/app_platform.dart';
 
 /// The pages of the diagnostics tab, in menu order.
 enum DiagPage { overview, system, network, wifi, devices, cameras, printers, traffic, tools, watch }
@@ -62,7 +62,7 @@ class PrinterCheck {
       if (n == null) return const [];
       return networkPrinterProblems(n);
     }
-    if (type == ConnectionType.USB && Platform.isWindows) {
+    if (type == ConnectionType.USB && AppPlatform.isWindows) {
       final s = spooler;
       if (s == null) return const ['diag_printer_not_installed'];
       return [...s.problems, if (s.jobs >= stuckJobs) 'diag_jobs_stuck'];

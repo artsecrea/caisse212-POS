@@ -51,6 +51,12 @@ import 'providers/settings_provider.dart';import 'utils/app_localizations.dart';
 import 'services/app_exit_service.dart';
 import 'providers/sse_provider.dart';
 import 'utils/snackbar_helper.dart';
+import 'data/database/app_database.dart';
+import 'demo/web_demo.dart';
+import 'demo/web_demo_banner.dart';
+import 'demo/demo_ticket_preview.dart';
+import 'demo/page_reload.dart';
+import 'platform/app_platform.dart';
 
 /// Global navigator key — lets the desktop window-close handler (which runs
 /// outside any widget's build context) obtain a dialog-capable context to drive
@@ -77,11 +83,13 @@ void main() async {
   // SharedPreferences.getInstance() loads the file once for the whole run.
   // The update check below used to come first, so every till ran on this
   // account's stale per-user copy while saving into the shared one.
-  final storageNotes = await _prepareSettingsStore();
+  // The web demo keeps its settings in browser storage: no settings file to
+  // move or repair, and nothing to update.
+  final storageNotes = kWebDemo ? <String>[] : await _prepareSettingsStore();
 
   // Apply any prepared update before the UI starts.
   // If an update is ready, this launches the updater script and calls exit(0).
-  await UpdateService.applyPendingUpdateIfExists();
+  if (!kWebDemo) await UpdateService.applyPendingUpdateIfExists();
 
   // Call directly (same zone as ensureInitialized) to avoid zone mismatch.
   await _initializeApp(storageNotes);
@@ -92,7 +100,7 @@ void main() async {
 /// say is returned and logged once the logger is up.
 Future<List<String>> _prepareSettingsStore() async {
   final notes = <String>[];
-  if (!kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+  if (!kIsWeb && (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS)) {
     notes.add(await SharedStorage.install());
   }
   try {
@@ -144,7 +152,7 @@ class _BootScreen extends StatelessWidget {
 
 Future<void> _initializeApp(List<String> storageNotes) async {
     final isDesktop =
-        !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
+        !kIsWeb && (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS);
 
     // Initialize window_manager so later calls work (the fullscreen toggle in
     // the login screen, focus below). We deliberately do NOT resize or maximize
@@ -165,6 +173,9 @@ Future<void> _initializeApp(List<String> storageNotes) async {
     // Show a loading screen immediately to prevent a blank white screen. Its
     // first frame triggers the native show — the window is already maximized.
     runApp(const _BootScreen());
+    if (kWebDemo) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => removeHtmlSplash());
+    }
 
     // Bring the window to the foreground once it is shown. Fire-and-forget so
     // it never blocks startup.
@@ -176,7 +187,7 @@ Future<void> _initializeApp(List<String> storageNotes) async {
     final logger = Logger.instance;
 
     // Initialize logger with safe path
-    try {
+    if (!kWebDemo) try {
       final logPath = await _getLogFilePath();
       logger.registerHandler(FileLogHandler(filePath: logPath));
       RemoteCommandService.logFilePath = logPath;
@@ -199,7 +210,7 @@ Future<void> _initializeApp(List<String> storageNotes) async {
     });
 
     logger.info("App starting...");
-    logger.info("Platform: ${Platform.operatingSystem}");
+    logger.info("Platform: ${AppPlatform.operatingSystem}");
     logger.info("Release mode: $kReleaseMode");
 
     storageNotes.forEach(logger.info);
@@ -253,12 +264,27 @@ Future<void> _initializeApp(List<String> storageNotes) async {
       return;
     }
 
+    // The web demo seeds its sample restaurant before the first screen, so
+    // the login screen already has staff to pick from.
+    AppDatabase? demoDatabase;
+    if (kWebDemo) {
+      demoDatabase = AppDatabase();
+      try {
+        await WebDemo.prepare(sharedPreferences, demoDatabase);
+      } catch (e, stack) {
+        _logError('WebDemo', e, stack);
+      }
+      DemoTicketPreview.install(appNavigatorKey);
+    }
+
     logger.info("Starting app...");
 
     runApp(
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(sharedPreferences),
+          if (demoDatabase != null)
+            databaseProvider.overrideWithValue(demoDatabase),
         ],
         child: const GlobalSoundWrapper(
           child: MyApp(),
@@ -269,10 +295,10 @@ Future<void> _initializeApp(List<String> storageNotes) async {
 
 /// Get a safe log file path that works in release mode
 Future<String> _getLogFilePath() async {
-  if (Platform.isWindows) {
+  if (AppPlatform.isWindows) {
     try {
       // Try using the executable directory for logs on Windows
-      final exePath = Platform.resolvedExecutable;
+      final exePath = AppPlatform.resolvedExecutable;
       final exeDir = File(exePath).parent.path;
       final logPath = '$exeDir\\logs.txt';
       // Test if writable
@@ -303,9 +329,9 @@ Stack: ${stack ?? 'No stack trace'}
     debugPrint(message);
 
     // Try to write to error log file
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       try {
-        final exePath = Platform.resolvedExecutable;
+        final exePath = AppPlatform.resolvedExecutable;
         final exeDir = File(exePath).parent.path;
         final errorLogPath = '$exeDir\\error_log.txt';
         File(errorLogPath).writeAsStringSync(message, mode: FileMode.append);
@@ -385,7 +411,7 @@ class _GlobalSoundWrapperState extends ConsumerState<GlobalSoundWrapper> {
   }
 
   Future<void> _appAnnounce() async {
-    if (!mounted) return;
+    if (!mounted || kWebDemo) return;
 
     try {
       final discoveryService = ref.read(discoveryServiceProvider);
@@ -440,7 +466,7 @@ class _MyAppState extends ConsumerState<MyApp>
   bool _handlingExit = false;
 
   bool get _isDesktop =>
-      !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
+      !kIsWeb && (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS);
 
   @override
   void initState() {
@@ -454,6 +480,8 @@ class _MyAppState extends ConsumerState<MyApp>
     }
     // Initialize server after first frame
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // A browser can host no LAN server and has no Desktop to export to.
+      if (kWebDemo) return;
       try {
         await _initializeServer().timeout(
           const Duration(seconds: 10),
@@ -616,16 +644,18 @@ class _MyAppState extends ConsumerState<MyApp>
     // whenever nobody is subscribed — which was true every time someone
     // navigated away. The provider is a no-op when SSE is disabled or no user
     // is logged in, so this costs nothing on a terminal that does not use it.
-    ref.watch(sseLifecycleProvider);
+    // The web demo talks to no server: no order queue, remote panel or
+    // network watch.
+    if (!kWebDemo) ref.watch(sseLifecycleProvider);
     // Each user's cart on disk, written on every change (cart protection).
     ref.watch(cartPersistenceProvider);
     // The owner's remote cart panel: sees every cart / screen change.
-    ref.watch(remoteCartServiceProvider);
+    if (!kWebDemo) ref.watch(remoteCartServiceProvider);
 
     // Network watch: checks internet, router, cloud server and network
     // printers every few minutes for as long as the app runs, so an outage
     // is on record even when nobody had the diagnostics page open.
-    ref.watch(networkWatchProvider);
+    if (!kWebDemo) ref.watch(networkWatchProvider);
 
     final app = MaterialApp(
       title: 'caisse212',
@@ -668,8 +698,9 @@ class _MyAppState extends ConsumerState<MyApp>
         // optional update once it is silently downloaded (see UpdateWatcher).
         result = Column(
           children: [
-            UpdateWatcher(navigatorKey: appNavigatorKey),
-            AccountBlockWatcher(navigatorKey: appNavigatorKey),
+            if (kWebDemo) WebDemoBanner(navigatorKey: appNavigatorKey),
+            if (!kWebDemo) UpdateWatcher(navigatorKey: appNavigatorKey),
+            if (!kWebDemo) AccountBlockWatcher(navigatorKey: appNavigatorKey),
             ZClockCloseWatcher(navigatorKey: appNavigatorKey),
             Expanded(child: result),
           ],
@@ -678,7 +709,7 @@ class _MyAppState extends ConsumerState<MyApp>
         // Mobile back-to-exit: this PopScope sits ABOVE the Navigator, so
         // in-app back is handled by the Navigator first and only a root-level
         // back (nothing left to pop) bubbles up here to run the exit flow.
-        if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+        if (!kIsWeb && (AppPlatform.isAndroid || AppPlatform.isIOS)) {
           result = PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) async {
@@ -742,8 +773,12 @@ class _MyAppState extends ConsumerState<MyApp>
       themeMode: settings.isDarkMode ? ThemeMode.dark : ThemeMode.light,
       initialRoute: initialRoute,
       routes: {
-        '/tenant': (context) => const TenantLoginScreen(),
-        '/tenant_login': (context) => const TenantLoginScreen(),
+        // The web demo has no server to pick: going "back to setup" (a full
+        // logout) restarts the demo instead.
+        '/tenant': (context) =>
+            kWebDemo ? const WebDemoRestart() : const TenantLoginScreen(),
+        '/tenant_login': (context) =>
+            kWebDemo ? const WebDemoRestart() : const TenantLoginScreen(),
         '/login': (context) => const LoginScreen(),
         '/main': (context) => const MainScreen(),
         '/orders': (context) => const OrdersManagementScreen(),

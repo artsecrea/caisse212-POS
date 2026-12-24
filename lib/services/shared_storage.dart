@@ -11,6 +11,7 @@ import 'package:path_provider_windows/path_provider_windows.dart';
 import 'package:shared_preferences_linux/shared_preferences_linux.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:shared_preferences_windows/shared_preferences_windows.dart';
+import '../platform/app_platform.dart';
 
 /// One till, whichever OS account opens it.
 ///
@@ -26,15 +27,15 @@ class SharedStorage {
 
   /// Where the shared folder lives on this OS, or null when not supported.
   static String? get root {
-    if (Platform.isWindows) {
-      final programData = Platform.environment['ProgramData'];
+    if (AppPlatform.isWindows) {
+      final programData = AppPlatform.environment['ProgramData'];
       return p.join(
           (programData == null || programData.isEmpty)
               ? r'C:\ProgramData'
               : programData,
           folderName);
     }
-    if (Platform.isLinux) return linuxRoot;
+    if (AppPlatform.isLinux) return linuxRoot;
     return null;
   }
 
@@ -54,7 +55,7 @@ class SharedStorage {
       final dir = Directory(r);
       if (!dir.existsSync()) {
         // /var/lib needs root: super admin mode creates it on Linux.
-        if (!Platform.isWindows) return 'shared storage: $r missing';
+        if (!AppPlatform.isWindows) return 'shared storage: $r missing';
         dir.createSync(recursive: true);
         // ProgramData only lets other accounts read what one account wrote.
         // Whoever creates the folder owns it and may widen it; the installer
@@ -67,7 +68,7 @@ class SharedStorage {
       // loses every setting it saves, silently, at the next restart. Re-grant
       // on every start; it only succeeds when this run has the right to, and
       // a till must never wait on it.
-      if (Platform.isWindows) {
+      if (AppPlatform.isWindows) {
         unawaited(Process.run(
                 'icacls', [r, '/grant', '*S-1-5-32-545:(OI)(CI)M', '/T', '/C', '/Q'])
             .catchError((_) => ProcessResult(0, 1, '', '')));
@@ -77,7 +78,7 @@ class SharedStorage {
       final data = p.join(r, 'data');
       final String? oldSupport;
       final String? oldDocs;
-      if (Platform.isWindows) {
+      if (AppPlatform.isWindows) {
         final win = PathProviderWindows();
         oldSupport = await win.getApplicationSupportPath();
         oldDocs = await win.getApplicationDocumentsPath();
@@ -93,7 +94,7 @@ class SharedStorage {
         newData: Directory(data),
       );
 
-      if (Platform.isWindows) {
+      if (AppPlatform.isWindows) {
         final provider = _SharedPathProviderWindows(support, data);
         PathProviderPlatform.instance = provider;
         final store = SharedPreferencesStorePlatform.instance;

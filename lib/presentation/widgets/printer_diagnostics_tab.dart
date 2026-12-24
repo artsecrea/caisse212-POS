@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +12,7 @@ import '../../services/printing_service.dart';
 import '../../utils/app_localizations.dart';
 import '../../utils/snackbar_helper.dart';
 import '../super_admin/diagnostics_controller.dart' show stuckJobs;
+import '../../platform/app_platform.dart';
 
 enum PrinterHealth { ok, warning, error, unknown }
 
@@ -318,7 +318,7 @@ Future<PrinterDiagResult> probePrinter(
   if (t.type == ConnectionType.NETWORK) {
     host = t.host;
   } else if (t.type == ConnectionType.USB &&
-      (Platform.isWindows || Platform.isLinux)) {
+      (AppPlatform.isWindows || AppPlatform.isLinux)) {
     onStep?.call('pd_step_queues');
     final q = queues ?? await DiagnosticsService.printerQueues();
     final oq = queueFor(t, q);
@@ -462,7 +462,7 @@ class _PrinterDiagnosticsTabState extends ConsumerState<PrinterDiagnosticsTab> {
   PrintAlert? _alert;
   int _queueDepth = 0;
 
-  bool get _hasSpooler => Platform.isWindows || Platform.isLinux;
+  bool get _hasSpooler => AppPlatform.isWindows || AppPlatform.isLinux;
 
   @override
   void initState() {

@@ -12,6 +12,7 @@ import '../data/database/tables/activity_log_table.dart';
 import '../providers/database_providers.dart';
 import '../providers/settings_provider.dart';
 import '../utils/app_localizations.dart';
+import '../platform/app_platform.dart';
 
 /// Records human-readable user-action phrases (in the configured logging
 /// language) to the [ActivityLogs] table, and handles rolling 30-day
@@ -417,9 +418,9 @@ class ActivityLogService {
   /// Resolve a writable export directory: the user's Desktop, else the app
   /// Documents directory as a fallback.
   Future<Directory> _exportDirectory() async {
-    final home = Platform.isWindows
-        ? Platform.environment['USERPROFILE']
-        : Platform.environment['HOME'];
+    final home = AppPlatform.isWindows
+        ? AppPlatform.environment['USERPROFILE']
+        : AppPlatform.environment['HOME'];
     if (home != null && home.isNotEmpty) {
       final desktop = Directory(p.join(home, 'Desktop'));
       try {

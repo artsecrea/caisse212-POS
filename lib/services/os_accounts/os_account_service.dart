@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../shared_storage.dart';
 import 'linux_os_accounts.dart';
 import 'windows_os_accounts.dart';
+import '../../platform/app_platform.dart';
 
 /// What a restricted OS account may not touch. Every flag means "blocked".
 class OsRestrictions {
@@ -161,8 +162,8 @@ class OsAccountException implements Exception {
 /// Linux), as opposed to the POS users that come from the back office.
 abstract class OsAccountService {
   static OsAccountService? forPlatform() {
-    if (Platform.isWindows) return WindowsOsAccounts();
-    if (Platform.isLinux) return LinuxOsAccounts();
+    if (AppPlatform.isWindows) return WindowsOsAccounts();
+    if (AppPlatform.isLinux) return LinuxOsAccounts();
     return null;
   }
 
@@ -196,8 +197,8 @@ abstract class OsAccountService {
 
   /// The exe names that make up the POS, always allowed to run.
   List<String> get posApps {
-    final exe = p.basename(Platform.resolvedExecutable);
-    return {exe, if (Platform.isWindows) 'caisse212.exe'}.toList();
+    final exe = p.basename(AppPlatform.resolvedExecutable);
+    return {exe, if (AppPlatform.isWindows) 'caisse212.exe'}.toList();
   }
 
   /// Last restrictions applied from this screen, per account. Kept next to

@@ -131,6 +131,9 @@ lib/
 │   ├── daily_summary_service.dart   # End-of-day report generation
 │   └── update_service.dart     # desktop_updater integration
 │
+├── demo/                       # Web demo only (kWebDemo): seeder, banner, on-screen tickets
+├── platform/                   # Conditional imports: native (ffi/dart:io) vs web stand-ins
+│                               # AppPlatform = web-safe dart:io Platform
 └── utils/
     ├── app_localizations.dart  # Custom L10n (AR/FR/EN) — hand-written, NOT generated
     ├── currency_formatter.dart
@@ -238,6 +241,12 @@ Add new routes as named strings in the `routes` map in `main.dart`.
 - Theme in `lib/core/theme/app_theme.dart` — no hardcoded colors in widgets
 - L10n: `AppLocalizations.of(context)!.someKey` — add keys in `lib/utils/app_localizations.dart`
 - Management screens that are not full routes go in `lib/presentation/widgets/`
+
+## Web demo
+- The browser build is always a demo (docs/WEB_DEMO.md): no server, no printers, sample data
+- Use `AppPlatform.isWindows` etc., never `dart:io` `Platform.*` (it throws in the browser)
+- Never import ffi/win32/sqlite3/drift native directly from shared code: add a native + web pair under `lib/platform/`
+- Browsers have no isolates: guard `Isolate.run` with `kIsWeb`
 
 ## Code Style
 - Comments only for non-obvious WHY — not what

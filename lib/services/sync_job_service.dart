@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data_sync_service.dart';
 import 'activity_log_service.dart';
 import 'identity_fix_service.dart';
+import '../demo/web_demo.dart' show kWebDemo;
 
 /// Service that runs periodic sync jobs
 class SyncJobService {
@@ -26,6 +27,8 @@ class SyncJobService {
 
   /// Start the periodic sync job
   void start() {
+    // Nothing to sync to in the web demo.
+    if (kWebDemo) return;
     if (_isRunning) {
       _logger.warning('Sync job already running');
       return;

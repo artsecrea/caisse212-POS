@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:loggecrea/loggecrea.dart';
 
 import '../providers/database_providers.dart';
 import 'remote_support_service.dart';
+import '../platform/app_platform.dart';
 
 /// Tells the back office how to reach this till over remote support:
 /// `PUT /pos/remote-access {rustdeskId, rustdeskVersion, serviceRunning,
@@ -36,7 +36,7 @@ class RemoteAccessReporter {
       _inFlight ??= _report(force).whenComplete(() => _inFlight = null);
 
   Future<void> _report(bool force) async {
-    if (!Platform.isWindows) return;
+    if (!AppPlatform.isWindows) return;
     try {
       await RemoteSupportService.ensureServiceStarted();
       final id = await RemoteSupportService.readId();
@@ -67,7 +67,7 @@ class RemoteAccessReporter {
   /// With no service installed the portable copy is started, which shows its
   /// own one-time password on the till's screen.
   Future<Map<String, dynamic>> open() async {
-    if (!Platform.isWindows) throw UnsupportedError('Windows only');
+    if (!AppPlatform.isWindows) throw UnsupportedError('Windows only');
     if (RemoteSupportService.installed) {
       await RemoteSupportService.ensureServiceStarted();
     } else if (!await RemoteSupportService.launch()) {

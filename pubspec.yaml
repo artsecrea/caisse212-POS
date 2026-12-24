@@ -51,6 +51,8 @@ dependencies:
 
   # Utilities
   shared_preferences: ^2.2.2
+  # Web demo only (page reload); already pulled in by other packages.
+  web: ^1.1.0
   # Pointed at the machine-wide folder at boot (services/shared_storage.dart).
   path_provider_platform_interface: ^2.1.2
   path_provider_windows: ^2.3.0
@@ -127,6 +129,10 @@ flutter:
     - assets/images/dealup.png
     # Pre-built KDS web app, served by the LAN server at /kds (see ServerService).
     - assets/kds_web.zip
+    # Web demo only: loaded at runtime as the "monospace" family, which a
+    # browser does not have (tickets and reports are laid out in columns).
+    - assets/fonts/RobotoMono.ttf
+
   #   - images/a_dot_ham.jpeg
 
   # An image asset can refer to one or more resolution-specific "variants", see

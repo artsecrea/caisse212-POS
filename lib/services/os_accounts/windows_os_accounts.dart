@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'os_account_service.dart';
+import '../../platform/app_platform.dart';
 
 /// Local Windows accounts, through PowerShell's LocalAccounts module.
 ///
@@ -85,7 +86,7 @@ class WindowsOsAccounts extends OsAccountService {
       posApps: posApps,
       record: record,
       recordPath: OsAccountService.recordFile.path,
-      invoker: Platform.environment['USERNAME'] ?? '',
+      invoker: AppPlatform.environment['USERNAME'] ?? '',
       fullName: fullName,
       password: password,
     );

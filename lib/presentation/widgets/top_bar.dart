@@ -46,6 +46,7 @@ import '../../services/update_service.dart' show UpdateService;
 import '../../services/z_actions.dart' show refreshZConfig;
 import './adaptive_text_field.dart';
 import '../../core/theme/app_theme.dart';
+import '../../demo/web_demo.dart' show kWebDemo;
 
 class TopBar extends ConsumerStatefulWidget {
   const TopBar({Key? key}) : super(key: key);
@@ -1202,7 +1203,9 @@ class _TopBarState extends ConsumerState<TopBar> {
                     ),
                     // No separate "book" button: booking happens inside the
                     // agenda, and '/booking' only opened the same screen.
-                    if (ref.watch(permissionServiceProvider).hasPermission(Permissions.agendaView))
+                    // Reservations live on the server: none in the web demo.
+                    if (!kWebDemo &&
+                        ref.watch(permissionServiceProvider).hasPermission(Permissions.agendaView))
                       _navButton(
                         icon: Icons.calendar_month_outlined,
                         tooltip: 'Agenda',
@@ -1234,7 +1237,8 @@ class _TopBarState extends ConsumerState<TopBar> {
                       onPressed: _handleSettleUnpaid,
                     ),
                     const SizedBox(width: 6),
-                    GestureDetector(
+                    // The web demo has no server to update from.
+                    if (!kWebDemo) GestureDetector(
                       onLongPress: () => showDialog(
                         context: context,
                         builder: (_) => const SyncInspectorDialog(),
@@ -1520,7 +1524,8 @@ class _TopBarState extends ConsumerState<TopBar> {
               */
 
               // Agenda (planning view) - permission protected
-              if (permissionService.hasPermission(Permissions.agendaView)) {
+              if (!kWebDemo &&
+                  permissionService.hasPermission(Permissions.agendaView)) {
                 items.add(PopupMenuItem(
                   value: 'agenda',
                   child: Row(
@@ -1589,8 +1594,8 @@ class _TopBarState extends ConsumerState<TopBar> {
                 ));
               }
 
-              // Report Issue - always visible
-              items.add(PopupMenuItem(
+              // Report Issue - every till (the web demo has nowhere to send it)
+              if (!kWebDemo) items.add(PopupMenuItem(
                 value: 'report_issue',
                 child: Row(
                   children: [
@@ -1639,8 +1644,9 @@ class _TopBarState extends ConsumerState<TopBar> {
               // cashier opens all shift.
 
               // Exit app — confirm, offer to close the session, sync, then quit.
-              items.add(const PopupMenuDivider());
-              items.add(PopupMenuItem(
+              // A browser tab cannot quit itself.
+              if (!kWebDemo) items.add(const PopupMenuDivider());
+              if (!kWebDemo) items.add(PopupMenuItem(
                 value: 'exit_app',
                 child: Row(
                   children: [
@@ -1713,7 +1719,7 @@ class _TopBarState extends ConsumerState<TopBar> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  GestureDetector(
+                  if (!kWebDemo) GestureDetector(
                     onLongPress: () => showDialog(
                       context: context,
                       builder: (_) => const SyncInspectorDialog(),

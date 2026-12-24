@@ -14,6 +14,7 @@ import '../domain/models/account_status.dart';
 import '../domain/models/order_tag_codec.dart';
 import 'refund_policy_store.dart';
 import '../domain/models/subscription_info.dart';
+import '../demo/web_demo.dart' show kWebDemo;
 
 /// What an order push reported besides success: serial links the server
 /// refused, and how any `reservationCode` on the pushed orders was linked.
@@ -269,6 +270,18 @@ class ApiService {
   }
 
   void _setupInterceptors() {
+    // The web demo has no server: every call fails at once as "offline", the
+    // state the till already handles (local writes, nothing sent).
+    if (kWebDemo) {
+      _dio.interceptors.add(InterceptorsWrapper(
+        onRequest: (options, handler) => handler.reject(DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+          error: 'Web demo: no server',
+        )),
+      ));
+      return;
+    }
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         // Add base URL. NOTE: the stored `api_base_url` already ends in `/api`

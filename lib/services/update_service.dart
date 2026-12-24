@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'update_config.dart';
+import '../platform/app_platform.dart';
 
 /// Outcome of one check. [answered] is false when the server could not be
 /// reached or answered garbage — the caller must not count that as the day's
@@ -86,16 +87,16 @@ class UpdateService {
       : _pinnedKeys = pinnedKeys;
 
   static String get currentPlatform {
-    if (Platform.isAndroid) return 'android';
-    if (Platform.isWindows) return 'windows';
-    if (Platform.isIOS) return 'ios';
-    if (Platform.isMacOS) return 'macos';
-    if (Platform.isLinux) return 'linux';
+    if (AppPlatform.isAndroid) return 'android';
+    if (AppPlatform.isWindows) return 'windows';
+    if (AppPlatform.isIOS) return 'ios';
+    if (AppPlatform.isMacOS) return 'macos';
+    if (AppPlatform.isLinux) return 'linux';
     return 'unknown';
   }
 
   static bool get platformSupported =>
-      Platform.isWindows || Platform.isLinux || Platform.isAndroid;
+      AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isAndroid;
 
   String get baseUrl {
     final stored = _prefs.getString(UpdateConfig.baseUrlPrefKey)?.trim() ?? '';
@@ -282,14 +283,14 @@ class UpdateService {
     UpdateInfo info, {
     Function(double)? onProgress,
   }) async {
-    if (Platform.isIOS) return;
+    if (AppPlatform.isIOS) return;
 
     // Whatever was staged before is superseded; drop it first so a failure
     // below can never leave the old marker pointing at half-written files.
     await discardStaged();
     final tmp = await getTemporaryDirectory();
 
-    if (Platform.isAndroid) {
+    if (AppPlatform.isAndroid) {
       final apkPath = _sJoin(tmp.path, _apkName);
       await _download(info, apkPath, onProgress);
       await _verifyChecksum(File(apkPath), info);
@@ -422,20 +423,20 @@ class UpdateService {
       await _writeMarker(tmp.path, staged.version, staged.buildNumber,
           staged.path, staged.attempts + 1);
 
-      if (Platform.isIOS) return false;
+      if (AppPlatform.isIOS) return false;
 
-      if (Platform.isAndroid) {
+      if (AppPlatform.isAndroid) {
         final result = await OpenFilex.open(staged.path);
         if (result.type != ResultType.done) return false;
         exit(0);
       }
 
-      final exePath = Platform.resolvedExecutable;
+      final exePath = AppPlatform.resolvedExecutable;
       final appDir = File(exePath).parent.path;
       Logger.instance.info(
           'Applying update ${staged.version} (attempt ${staged.attempts + 1}) from ${staged.path}');
 
-      final launched = Platform.isWindows
+      final launched = AppPlatform.isWindows
           ? await _launchWindows(
               staged.path, appDir, exePath, tmp.path, staged.version)
           : await _launchUnixSh(staged.path, appDir, exePath, tmp.path);
@@ -849,7 +850,7 @@ class UpdateService {
   // ── Helpers ────────────────────────────────────────────────────────────────
 
   static String _sJoin(String base, String name) =>
-      '$base${Platform.pathSeparator}$name';
+      '$base${AppPlatform.pathSeparator}$name';
 
   static Future<void> _writeMarker(String tmpPath, String version,
       int buildNumber, String filePath, int attempts) async {

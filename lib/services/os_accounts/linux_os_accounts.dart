@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../shared_storage.dart';
 import 'os_account_service.dart';
+import '../../platform/app_platform.dart';
 
 /// Ubuntu / Debian accounts: useradd + chpasswd, admin = the sudo group.
 ///
@@ -33,7 +34,7 @@ class LinuxOsAccounts extends OsAccountService {
 
   @override
   Future<List<OsAccount>> listAccounts() async {
-    final me = Platform.environment['USER'] ?? '';
+    final me = AppPlatform.environment['USER'] ?? '';
     return parseLinuxAccounts(
       await File('/etc/passwd').readAsString(),
       await File('/etc/group').readAsString(),
@@ -67,7 +68,7 @@ class LinuxOsAccounts extends OsAccountService {
   /// Creates /var/lib/caisse212 for every account's POS to share.
   Future<void> setupSharedFolder() => _run({
         'action': 'shared',
-        'invoker': Platform.environment['USER'] ?? '',
+        'invoker': AppPlatform.environment['USER'] ?? '',
         'shared': SharedStorage.linuxRoot,
       });
 
@@ -86,7 +87,7 @@ class LinuxOsAccounts extends OsAccountService {
       if (fullName != null) 'fullName': fullName,
       if (password != null) 'password': password,
       'admin': admin,
-      'invoker': Platform.environment['USER'] ?? '',
+      'invoker': AppPlatform.environment['USER'] ?? '',
       'shared': SharedStorage.linuxRoot,
       'denied': linuxDeniedActions(applied),
       'printers': applied.printers,

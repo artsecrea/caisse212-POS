@@ -7,6 +7,7 @@ import 'dart:math' as math;
 import 'package:loggecrea/loggecrea.dart';
 
 import 'windows_printer_queues.dart';
+import '../platform/app_platform.dart';
 
 /// Machine, network and printer checks for the super admin screen.
 ///
@@ -16,7 +17,7 @@ import 'windows_printer_queues.dart';
 class DiagnosticsService {
   DiagnosticsService._();
 
-  static bool get supported => Platform.isWindows || Platform.isLinux;
+  static bool get supported => AppPlatform.isWindows || AppPlatform.isLinux;
 
   /// Host names and IPs typed by a person go on a command line.
   static final RegExp hostPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9.\-:]{0,252}$');
@@ -25,7 +26,7 @@ class DiagnosticsService {
 
   static Future<SystemSnapshot> snapshot() async {
     final results = await Future.wait([
-      Platform.isWindows ? _windowsSnapshot() : _linuxSnapshot(),
+      AppPlatform.isWindows ? _windowsSnapshot() : _linuxSnapshot(),
       _interfaceAddresses(),
       wifi(),
     ]);
@@ -174,7 +175,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
   /// printer settings screen polls. A few seconds instead of the full
   /// snapshot's tens, and nothing at all on platforms without a spooler.
   static Future<PrinterQueues> printerQueues() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       // Straight from winspool + the registry, on a background isolate so a
       // hung spooler cannot freeze the screen. The script below stays as the
       // fallback for a Windows that refuses the direct calls.
@@ -199,7 +200,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
         return const PrinterQueues(spoolerRunning: null, printers: []);
       }
     }
-    if (Platform.isLinux) {
+    if (AppPlatform.isLinux) {
       return PrinterQueues(spoolerRunning: null, printers: await _linuxOsPrinters());
     }
     return const PrinterQueues(spoolerRunning: null, printers: []);
@@ -273,7 +274,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
     final printers = await _linuxOsPrinters();
 
     snap = snap.copyWith(
-      os: pretty?.group(1) ?? Platform.operatingSystemVersion,
+      os: pretty?.group(1) ?? AppPlatform.operatingSystemVersion,
       bootTime: uptime == null
           ? null
           : DateTime.now().subtract(Duration(seconds: uptime.round())),
@@ -316,10 +317,10 @@ $r | ConvertTo-Json -Depth 3 -Compress
   // -------------------------------------------------------------------- wifi
 
   static Future<WifiInfo?> wifi() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       return parseNetshWlan(await _run('netsh', ['wlan', 'show', 'interfaces']));
     }
-    if (Platform.isLinux) {
+    if (AppPlatform.isLinux) {
       return parseNmcli(await _run('nmcli', [
         '-t',
         '-f',
@@ -632,7 +633,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
   /// One echo; the round trip in ms, or null when nothing answered.
   static Future<double?> pingOnce(String host) async {
     if (!hostPattern.hasMatch(host)) return null;
-    final out = Platform.isWindows
+    final out = AppPlatform.isWindows
         ? await _run('ping', ['-n', '1', '-w', '1500', host])
         : await _run('ping', ['-c', '1', '-W', '2', host]);
     return parsePingTimes(out).firstOrNull;
@@ -654,7 +655,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
   static Future<ConsoleRun> startConsole(
       ConsoleTool tool, String host, int count, void Function(String) onLine) async {
     final List<String> cmd;
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       // chcp 65001 makes the tool print UTF-8 so accented labels survive.
       final inner = switch (tool) {
         ConsoleTool.ping => 'ping -n $count -w 1500 $host',
@@ -799,7 +800,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
   /// IPv4 → MAC, from the OS neighbour table (unicast entries only).
   static Future<Map<String, String>> arpTable() async {
     final out = <String, String>{};
-    final text = Platform.isWindows
+    final text = AppPlatform.isWindows
         ? await _run('arp', ['-a'])
         : await _run('ip', ['neigh', 'show']);
     final re = RegExp(
@@ -941,7 +942,7 @@ $r | ConvertTo-Json -Depth 3 -Compress
   static Future<List<ProcessConnections>> connectionsByProcess() async {
     final byPid = <int, List<String>>{};
     final names = <int, String>{};
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       final raw = await _powershell(r'''
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $c = @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue |
@@ -987,7 +988,7 @@ ConvertTo-Json -InputObject ([ordered]@{ c = $c; n = $n }) -Depth 4 -Compress
   // ------------------------------------------------------------ nearby Wi-Fi
 
   static Future<List<WifiNeighbour>> nearbyWifi() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       return parseNetshNetworks(
           await _run('netsh', ['wlan', 'show', 'networks', 'mode=bssid']));
     }
@@ -1179,7 +1180,7 @@ ConvertTo-Json -InputObject ([ordered]@{ c = $c; n = $n }) -Depth 4 -Compress
   static Future<PingStats> pingStats(String host, {int count = 3}) async {
     final n = count.clamp(1, 10);
     if (!hostPattern.hasMatch(host)) return PingStats(sent: n, times: const []);
-    final out = Platform.isWindows
+    final out = AppPlatform.isWindows
         ? await _run('ping', ['-n', '$n', '-w', '1000', host])
         : await _run('ping', ['-c', '$n', '-W', '1', '-i', '0.3', host]);
     return PingStats(sent: n, times: parsePingTimes(out));
@@ -1219,7 +1220,7 @@ ConvertTo-Json -InputObject ([ordered]@{ c = $c; n = $n }) -Depth 4 -Compress
   /// Address conflicts Windows itself noticed for this PC (System log,
   /// Tcpip event 4199) over the last 30 days. Linux keeps no such record.
   static Future<List<IpConflictEvent>> ipConflictEvents() async {
-    if (!Platform.isWindows) return const [];
+    if (!AppPlatform.isWindows) return const [];
     final raw = await _powershell(r'''
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $e = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Tcpip'; Id = 4199; StartTime = (Get-Date).AddDays(-30) } -MaxEvents 20 -ErrorAction SilentlyContinue |
@@ -1262,7 +1263,7 @@ ConvertTo-Json -InputObject $e -Compress
   /// still on its factory IP can be reached and re-addressed. Needs admin.
   static Future<void> addTemporaryAddresses(String adapter, List<String> factoryIps) async {
     final borrowed = {for (final ip in factoryIps) borrowedAddress(ip)};
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       final alias = adapter.replaceAll("'", "''");
       await _powershellElevated([
         for (final b in borrowed)
@@ -1280,7 +1281,7 @@ ConvertTo-Json -InputObject $e -Compress
 
   static Future<void> removeTemporaryAddresses(String adapter, List<String> factoryIps) async {
     final borrowed = {for (final ip in factoryIps) borrowedAddress(ip)};
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _powershellElevated([
         for (final b in borrowed)
           'Remove-NetIPAddress -IPAddress $b -Confirm:\$false -ErrorAction SilentlyContinue',
@@ -1352,10 +1353,10 @@ ConvertTo-Json -InputObject $e -Compress
 
   /// VLC plays the camera's RTSP stream when it is installed.
   static Future<String?> findVlc() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       for (final base in [
-        Platform.environment['ProgramFiles'],
-        Platform.environment['ProgramFiles(x86)'],
+        AppPlatform.environment['ProgramFiles'],
+        AppPlatform.environment['ProgramFiles(x86)'],
       ]) {
         if (base == null) continue;
         final f = File('$base\\VideoLAN\\VLC\\vlc.exe');
@@ -1372,7 +1373,7 @@ ConvertTo-Json -InputObject $e -Compress
   // ------------------------------------------------------------------- misc
 
   static Future<void> openUrl(String url) async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await Process.run('rundll32', ['url.dll,FileProtocolHandler', url]);
     } else {
       await Process.start('xdg-open', [url], mode: ProcessStartMode.detached);
@@ -1381,7 +1382,7 @@ ConvertTo-Json -InputObject $e -Compress
 
   /// The router address, cheaply enough to ask every few minutes.
   static Future<String?> defaultGateway() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       final out = await _run('route', ['print', '-4', '0.0.0.0']);
       final m = RegExp(r'^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})',
               multiLine: true)
@@ -1396,7 +1397,7 @@ ConvertTo-Json -InputObject $e -Compress
 
   /// Restarts the Windows time service and pulls the time from the internet.
   static Future<void> syncClock() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _powershellElevated(r'''
 Set-Service w32time -StartupType Automatic
 Start-Service w32time
@@ -1412,7 +1413,7 @@ w32tm /resync /force
   /// Empties every print queue: stops the spooler, drops its job files,
   /// starts it again. The classic cure for a queue stuck on a dead job.
   static Future<void> clearPrintQueues() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _powershellElevated(r'''
 Stop-Service Spooler -Force
 Remove-Item "$env:SystemRoot\System32\spool\PRINTERS\*" -Force -ErrorAction SilentlyContinue
@@ -1424,7 +1425,7 @@ Start-Service Spooler
   }
 
   static Future<void> restartSpooler() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _powershellElevated('Restart-Service Spooler -Force');
     } else {
       await _checked('pkexec', ['systemctl', 'restart', 'cups']);
@@ -1432,7 +1433,7 @@ Start-Service Spooler
   }
 
   static Future<void> flushDns() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _checked('ipconfig', ['/flushdns']);
     } else {
       await _checked('resolvectl', ['flush-caches']);
@@ -1441,7 +1442,7 @@ Start-Service Spooler
 
   /// Asks the router for a fresh address. The connection drops for a moment.
   static Future<void> renewIp() async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       await _powershellElevated('ipconfig /release; ipconfig /renew');
     } else {
       await _checked('pkexec',
@@ -1450,7 +1451,7 @@ Start-Service Spooler
   }
 
   static Future<void> openSettings(SettingsPage page) async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       final target = switch (page) {
         SettingsPage.network => 'ms-settings:network-status',
         SettingsPage.time => 'ms-settings:dateandtime',
@@ -1474,7 +1475,7 @@ Start-Service Spooler
       {Duration timeout = const Duration(seconds: 20)}) async {
     try {
       final r = await Process.run(exe, args,
-              stdoutEncoding: Platform.isWindows ? systemEncoding : utf8)
+              stdoutEncoding: AppPlatform.isWindows ? systemEncoding : utf8)
           .timeout(timeout);
       return '${r.stdout}';
     } catch (_) {
@@ -1565,7 +1566,7 @@ class ConsoleRun {
   Future<int> get exitCode => process.exitCode;
 
   void stop() {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       // The tool runs under cmd.exe; killing cmd alone would orphan it.
       Process.run('taskkill', ['/PID', '${process.pid}', '/T', '/F']);
     } else {
@@ -1748,8 +1749,8 @@ class SystemSnapshot {
   });
 
   factory SystemSnapshot.basic() => SystemSnapshot(
-        hostname: Platform.localHostname,
-        os: Platform.operatingSystemVersion,
+        hostname: AppPlatform.localHostname,
+        os: AppPlatform.operatingSystemVersion,
         bootTime: null,
         tzId: DateTime.now().timeZoneName,
         tzName: DateTime.now().timeZoneName,
@@ -2102,7 +2103,7 @@ while ($true) {
 ''';
 
   Future<void> start(void Function(DateTime at, List<TrafficSample>) onSample) async {
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       final p = await Process.start('powershell', [
         '-NoProfile',
         '-NonInteractive',

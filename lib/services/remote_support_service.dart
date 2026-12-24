@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'os_accounts/os_account_service.dart' show OsAccountException;
+import '../platform/app_platform.dart';
 
 /// Where the support tool connects. Empty fields fall back to the defaults
 /// baked into the build (remoteaccess.caisse212.com). An empty relay follows
@@ -51,7 +52,7 @@ class RemoteSupportService {
   static const defaultHost = 'remoteaccess.caisse212.com';
 
   static Directory get folder => Directory(
-      p.join(File(Platform.resolvedExecutable).parent.path, 'support'));
+      p.join(File(AppPlatform.resolvedExecutable).parent.path, 'support'));
 
   static File _exe(String name) => File(p.join(folder.path, name));
 
@@ -61,16 +62,16 @@ class RemoteSupportService {
   static File get configFile => File(p.join(folder.path, 'server.json'));
 
   static bool get available =>
-      Platform.isWindows && _exe(clientExe).existsSync();
+      AppPlatform.isWindows && _exe(clientExe).existsSync();
 
   static bool get techAvailable =>
-      Platform.isWindows && _exe(techExe).existsSync();
+      AppPlatform.isWindows && _exe(techExe).existsSync();
 
   /// Starts the tool detached, so closing or updating the POS never cuts a
   /// support session. False when it is not installed.
   static Future<bool> launch({bool tech = false}) async {
     final exe = _exe(tech ? techExe : clientExe);
-    if (!Platform.isWindows || !exe.existsSync()) return false;
+    if (!AppPlatform.isWindows || !exe.existsSync()) return false;
     await Process.start(exe.path, const [],
         workingDirectory: folder.path, mode: ProcessStartMode.detached);
     return true;
@@ -88,7 +89,7 @@ class RemoteSupportService {
   /// Returns true once the service is present. A no-op true if already
   /// installed.
   static Future<bool> install() async {
-    if (!Platform.isWindows) return false;
+    if (!AppPlatform.isWindows) return false;
     if (installed) return true;
     if (!_exe(clientExe).existsSync()) return false; // nothing shipped
     final tmp = await Directory.systemTemp.createTemp('c212-support-install-');
@@ -169,7 +170,7 @@ exit 0
   /// the permanent password; the portable copy above only serves a technician
   /// on the phone with someone at the till.
   static File get installedExe => File(p.join(
-      Platform.environment['ProgramFiles'] ?? r'C:\Program Files',
+      AppPlatform.environment['ProgramFiles'] ?? r'C:\Program Files',
       'Caisse212-Support',
       'Caisse212-Support.exe'));
 
@@ -178,16 +179,16 @@ exit 0
   /// The installer's one-time hand-over of the permanent password, DPAPI
   /// (LocalMachine) protected. Deleted once the back office has it.
   static File get pendingPasswordFile => File(p.join(
-      Platform.environment['ProgramData'] ?? r'C:\ProgramData',
+      AppPlatform.environment['ProgramData'] ?? r'C:\ProgramData',
       'caisse212',
       'remote_access.pending'));
 
-  static bool get installed => Platform.isWindows && installedExe.existsSync();
+  static bool get installed => AppPlatform.isWindows && installedExe.existsSync();
 
   /// The RustDesk ID, or null when the tool is not installed or not up yet.
   static Future<String?> readId() async {
     final exe = installed ? installedExe : _exe(clientExe);
-    if (!Platform.isWindows || !exe.existsSync()) return null;
+    if (!AppPlatform.isWindows || !exe.existsSync()) return null;
     try {
       final r = await Process.run(exe.path, const ['--get-id'])
           .timeout(const Duration(seconds: 15));
@@ -199,7 +200,7 @@ exit 0
   }
 
   static Future<bool> serviceRunning() async {
-    if (!Platform.isWindows) return false;
+    if (!AppPlatform.isWindows) return false;
     try {
       final r = await Process.run('sc.exe', ['query', serviceName])
           .timeout(const Duration(seconds: 10));
@@ -211,7 +212,7 @@ exit 0
 
   static Future<String?> version() async {
     final exe = installed ? installedExe : _exe(clientExe);
-    if (!Platform.isWindows || !exe.existsSync()) return null;
+    if (!AppPlatform.isWindows || !exe.existsSync()) return null;
     try {
       final r = await Process.run('powershell', [
         '-NoProfile',
@@ -239,7 +240,7 @@ exit 0
   /// Decrypts the installer's hand-over, or null when there is none.
   static Future<String?> readPendingPassword() async {
     final f = pendingPasswordFile;
-    if (!Platform.isWindows || !f.existsSync()) return null;
+    if (!AppPlatform.isWindows || !f.existsSync()) return null;
     try {
       final path = f.path.replaceAll("'", "''");
       final r = await Process.run('powershell', [

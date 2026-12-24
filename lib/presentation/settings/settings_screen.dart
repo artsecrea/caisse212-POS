@@ -40,13 +40,14 @@ import '../../providers/admin_elevation_provider.dart';
 import '../widgets/adaptive_text_field.dart';
 import 'settings_search.dart';
 import '../../utils/snackbar_helper.dart';
+import '../../platform/app_platform.dart';
 
 /// Lower-cased because Windows reports e.g. `DESKTOP-JDJEKZB`; DNS/NetBIOS
 /// lookups are case-insensitive and the lower form reads better in a URL.
 final String _hostName = () {
   if (kIsWeb) return '';
   try {
-    return Platform.localHostname.trim().toLowerCase();
+    return AppPlatform.localHostname.trim().toLowerCase();
   } catch (_) {
     return '';
   }
@@ -5147,10 +5148,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // Signed update check against the caisse212-updates service (see
     // UpdateService); macOS/iOS are skipped inside the service.
     if (!kIsWeb &&
-        (Platform.isAndroid ||
-            Platform.isWindows ||
-            Platform.isMacOS ||
-            Platform.isLinux)) {
+        (AppPlatform.isAndroid ||
+            AppPlatform.isWindows ||
+            AppPlatform.isMacOS ||
+            AppPlatform.isLinux)) {
       final notifier = ref.read(updateProvider.notifier);
       final found = await notifier.checkForUpdates();
       if (!context.mounted) return;
@@ -5249,7 +5250,7 @@ class _ScaleConfigSectionState extends ConsumerState<_ScaleConfigSection> {
       final stamp =
           '${ts.year}${ts.month.toString().padLeft(2, '0')}${ts.day.toString().padLeft(2, '0')}'
           '_${ts.hour.toString().padLeft(2, '0')}${ts.minute.toString().padLeft(2, '0')}';
-      final file = File('${dir.path}${Platform.pathSeparator}products_$stamp.csv');
+      final file = File('${dir.path}${AppPlatform.pathSeparator}products_$stamp.csv');
       await file.writeAsString(sb.toString());
 
       if (mounted) {

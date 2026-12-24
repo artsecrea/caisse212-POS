@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../domain/models/order_models.dart';
 import '../providers/settings_provider.dart';
 import '../providers/database_providers.dart';
+import '../platform/app_platform.dart';
 
 /// Service that manages the customer-facing display.
 /// Serves a web-based customer display via an embedded HTTP server.
@@ -30,7 +31,7 @@ class CustomerDisplayService {
 
   /// Check if platform supports customer display
   bool get isSupported =>
-      !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
+      !kIsWeb && (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS);
 
   /// Open the customer display (starts an HTTP server serving the display page)
   Future<void> open() async {
@@ -240,11 +241,11 @@ class CustomerDisplayService {
   /// Open browser to display URL
   void _openBrowser() {
     try {
-      if (Platform.isLinux) {
+      if (AppPlatform.isLinux) {
         Process.run('xdg-open', [displayUrl]);
-      } else if (Platform.isWindows) {
+      } else if (AppPlatform.isWindows) {
         Process.run('start', [displayUrl], runInShell: true);
-      } else if (Platform.isMacOS) {
+      } else if (AppPlatform.isMacOS) {
         Process.run('open', [displayUrl]);
       }
     } catch (e) {

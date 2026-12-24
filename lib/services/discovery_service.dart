@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bonsoir/bonsoir.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../platform/app_platform.dart';
 
 final discoveryServiceProvider = Provider<DiscoveryService>((ref) {
   return DiscoveryService();
@@ -171,7 +172,7 @@ class DiscoveryService {
     }
 
     // On Windows, Bonjour service may not be available - add extra safety
-    if (Platform.isWindows) {
+    if (AppPlatform.isWindows) {
       try {
         await _doAnnounce(deviceName, ip, port).timeout(
           const Duration(seconds: 5),

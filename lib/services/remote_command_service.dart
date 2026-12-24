@@ -21,7 +21,9 @@ import 'cart_lock_remote.dart';
 import 'diagnostics_service.dart';
 import 'remote_access_reporter.dart';
 import 'remote_config_service.dart';
-import 'remote_sql_service.dart';
+import 'remote_sql_service.dart'
+    if (dart.library.js_interop) 'remote_sql_service_web.dart';
+import '../platform/app_platform.dart';
 
 /// The remote console: answers a `pos-command` that carries a `requestId`.
 ///
@@ -238,9 +240,9 @@ class RemoteCommandService {
     return {
       'version': info?.version,
       'build': info?.buildNumber,
-      'os': Platform.operatingSystem,
-      'osVersion': Platform.operatingSystemVersion,
-      'hostname': Platform.localHostname,
+      'os': AppPlatform.operatingSystem,
+      'osVersion': AppPlatform.operatingSystemVersion,
+      'hostname': AppPlatform.localHostname,
       'schemaVersion': _ref.read(databaseProvider).schemaVersion,
       'dbPath': file?.path,
       'dbBytes': dbBytes,

@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +7,7 @@ import '../domain/models/z_report_sections.dart';
 import '../services/autostart_service.dart';
 import 'database_providers.dart'
     show sharedPreferencesProvider, selectedCategoryProvider;
+import '../platform/app_platform.dart';
 
 // Keys for SharedPreferences
 class SettingsKeys {
@@ -1493,7 +1493,7 @@ final currencyProvider = Provider<String>((ref) {
 /// their own, and the two stacked on top of each other, so it starts off
 /// there; a choice already saved on the device still wins.
 bool get defaultShowOnscreenKeyboard =>
-    kIsWeb || !(Platform.isAndroid || Platform.isIOS);
+    kIsWeb || !(AppPlatform.isAndroid || AppPlatform.isIOS);
 
 final showOnscreenKeyboardProvider = Provider<bool>((ref) {
   return ref.watch(settingsProvider).showOnscreenKeyboard;

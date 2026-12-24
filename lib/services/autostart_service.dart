@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import '../platform/app_platform.dart';
 
 /// Registers the POS to launch when the machine starts.
 ///
@@ -26,22 +27,22 @@ class AutostartService {
   /// Whether this build can register itself at all. Mobile has no equivalent
   /// the app is allowed to set for itself, so the setting is hidden there.
   static bool get isSupported =>
-      !kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+      !kIsWeb && (AppPlatform.isWindows || AppPlatform.isLinux || AppPlatform.isMacOS);
 
   /// The executable the OS should launch. On macOS this points inside the
   /// bundle, which is what a LaunchAgent wants.
-  static String get _executable => Platform.resolvedExecutable;
+  static String get _executable => AppPlatform.resolvedExecutable;
 
   /// Turn autostart on or off. Returns whether the OS now reflects [enabled].
   static Future<bool> setEnabled(bool enabled) async {
     if (!isSupported) return false;
     try {
-      if (Platform.isWindows) return await _setWindows(enabled);
-      if (Platform.isLinux) {
+      if (AppPlatform.isWindows) return await _setWindows(enabled);
+      if (AppPlatform.isLinux) {
         return _setFile(_linuxEntryFile(), enabled,
             () => buildDesktopEntry(_executable));
       }
-      if (Platform.isMacOS) {
+      if (AppPlatform.isMacOS) {
         return _setFile(_macEntryFile(), enabled,
             () => buildLaunchAgent(macLabel, _executable));
       }
@@ -56,13 +57,13 @@ class AutostartService {
   static Future<bool> isEnabled() async {
     if (!isSupported) return false;
     try {
-      if (Platform.isWindows) {
+      if (AppPlatform.isWindows) {
         final r = await Process.run(
             'reg', ['query', _runKey, '/v', entryName]);
         return r.exitCode == 0;
       }
-      if (Platform.isLinux) return _linuxEntryFile().existsSync();
-      if (Platform.isMacOS) return _macEntryFile().existsSync();
+      if (AppPlatform.isLinux) return _linuxEntryFile().existsSync();
+      if (AppPlatform.isMacOS) return _macEntryFile().existsSync();
       return false;
     } catch (e) {
       debugPrint('Autostart isEnabled failed: $e');
@@ -114,8 +115,8 @@ class AutostartService {
   }
 
   static String get _home =>
-      Platform.environment['HOME'] ??
-      Platform.environment['USERPROFILE'] ??
+      AppPlatform.environment['HOME'] ??
+      AppPlatform.environment['USERPROFILE'] ??
       '.';
 
   static File _linuxEntryFile() =>

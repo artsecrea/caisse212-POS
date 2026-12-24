@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -11,6 +10,7 @@ import '../providers/database_providers.dart';
 import '../presentation/widgets/close_session_dialog.dart';
 import 'app_window.dart';
 import 'session_service.dart';
+import '../platform/app_platform.dart';
 
 /// Self-contained localization for the exit flow. The app's L10n is
 /// hand-written and huge; keeping these few strings here keeps the feature in
@@ -60,7 +60,7 @@ String _s(String lang, String key) =>
     _exitStrings[lang]?[key] ?? _exitStrings['en']![key]!;
 
 bool get _isDesktop =>
-    !kIsWeb && (Platform.isLinux || Platform.isWindows || Platform.isMacOS);
+    !kIsWeb && (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS);
 
 /// Large tap targets + readable text for POS touchscreens (54px tall, 17sp).
 ButtonStyle _touchBtn() => ButtonStyle(
@@ -102,7 +102,7 @@ Future<void> hardExitApp() async {
   if (_isDesktop) {
     try {
       unawaited(windowManager.hide().catchError((_) {}));
-      if (!Platform.isWindows) {
+      if (!AppPlatform.isWindows) {
         unawaited(windowManager.setPreventClose(false).catchError((_) {}));
         unawaited(windowManager.destroy().catchError((_) {}));
       }

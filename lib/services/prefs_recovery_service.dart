@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../platform/app_platform.dart';
 
 /// Keeps the desktop settings file from bricking the till.
 ///
@@ -20,7 +21,7 @@ class PrefsRecoveryService {
 
   /// Returns a description of what was repaired, or null when nothing was.
   static Future<String?> repair() async {
-    if (!(Platform.isWindows || Platform.isLinux)) return null;
+    if (!(AppPlatform.isWindows || AppPlatform.isLinux)) return null;
     // Same directory the plugin resolves (company/product from the runner).
     final dir = await getApplicationSupportDirectory();
     return repairIn(dir);

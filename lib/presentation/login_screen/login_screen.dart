@@ -1,8 +1,7 @@
 import 'dart:async' show Timer, unawaited;
 import 'dart:isolate' show Isolate;
 import '../../services/pos_notifications.dart' show notifySessionPauseChange;
-import 'dart:io';
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -55,11 +54,15 @@ import '../widgets/kick_notice_card.dart';
 import '../widgets/keypad_lab_screen.dart';
 import '../widgets/test_mode_screen.dart';
 import '../../utils/snackbar_helper.dart';
+import '../../platform/app_platform.dart';
+import '../../demo/web_demo.dart' show kWebDemo;
 
 /// bcrypt on a background isolate. Top-level so the closure captures only the
 /// two strings — one built inside the State would drag the State along.
-Future<bool> _checkpwOffThread(String password, String hash) =>
-    Isolate.run(() => BCrypt.checkpw(password, hash));
+/// Browsers have no isolates, so the web demo checks inline.
+Future<bool> _checkpwOffThread(String password, String hash) => kIsWeb
+    ? Future(() => BCrypt.checkpw(password, hash))
+    : Isolate.run(() => BCrypt.checkpw(password, hash));
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -283,7 +286,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     setState(() => _isTogglingFullscreen = true);
     try {
       final newState = !_isFullScreen;
-      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+      if (AppPlatform.isLinux || AppPlatform.isWindows || AppPlatform.isMacOS) {
         // AppWindow, not window_manager: on Windows the plugin's fullscreen
         // left the Flutter view out of step with the window and the UI
         // stopped answering taps.
@@ -294,7 +297,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             _isTogglingFullscreen = false;
           });
         }
-      } else if (Platform.isAndroid || Platform.isIOS) {
+      } else if (AppPlatform.isAndroid || AppPlatform.isIOS) {
         if (newState) {
           await SystemChrome.setEnabledSystemUIMode(
               SystemUiMode.immersiveSticky);
@@ -1457,6 +1460,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ],
 
+          if (kWebDemo) ...[
+            const SizedBox(height: 20),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.info_outline,
+                      size: 18,
+                      color:
+                          Theme.of(context).colorScheme.onTertiaryContainer),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      AppLocalizations.of(context)!
+                          .translate('web_demo_login_hint'),
+                      style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onTertiaryContainer),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           if (_appVersion != null) ...[
             const SizedBox(height: 16),
             Text(
@@ -1576,6 +1612,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   // ── Overlay buttons ────────────────────────────────────────────────────────
 
   Widget _buildExitButton({bool onBrand = true}) {
+    // The web demo has no server to go back to.
+    if (kWebDemo) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context)!;
     return _GlassButton(
       onTap: _handleExitToTenant,
@@ -1611,6 +1649,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ? Icons.keyboard
               : Icons.keyboard_hide),
         ),
+        // Window, sync, server and issue reports belong to a real till.
+        if (!kWebDemo) ...[
         const SizedBox(width: 6),
         _GlassButton(
           onTap: _isTogglingFullscreen ? null : _toggleFullScreen,
@@ -1625,6 +1665,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           tooltip: l10n.translate('tooltip_sync'),
           child: const Icon(Icons.sync),
         ),
+        ],
         const SizedBox(width: 6),
         Tooltip(
           message: l10n.translate('tooltip_language'),
@@ -1646,6 +1687,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
           ),
         ),
+        if (!kWebDemo) ...[
         const SizedBox(width: 6),
         _GlassButton(
           onTap: _showServerConfig,
@@ -1663,6 +1705,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           tooltip: l10n.translate('tooltip_report_issue'),
           child: const Icon(Icons.bug_report),
         ),
+        ],
         if (RemoteSupportService.available) ...[
           const SizedBox(width: 6),
           _GlassButton(
